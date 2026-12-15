@@ -1,11 +1,17 @@
 ## Track browser. The flyouts keep secondary commands within keyboard reach.
 var icons: Table[string, Gd]
+proc icon(name: string, x, y: float, size = 22.0, c = white) =
+  picture(icons[name], x-size/2, y-size/2, size, size, c)
+
+include mods
+
 proc initIcons() =
   for name in ["heart", "liked", "play", "more", "filters", "settings", "search", "queue", "preview", "stop",
       "shuffle", "exit", "help", "logo", "rating"]:
     icons[name] = loadResource("res://art/icons/" & name & ".svg")
-proc icon(name: string, x, y: float, size = 22.0, c = white) =
-  picture(icons[name], x-size/2, y-size/2, size, size, c)
+  for item in modIcons:
+    icons[item.asset] = loadResource("res://art/icons/" & item.asset & ".svg")
+
 proc rating(x, y, spacing: float, count: int) =
   for i in 0..6:
     let shade = if pref.rainbowHud:

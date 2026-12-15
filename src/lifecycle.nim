@@ -160,6 +160,14 @@ proc snapshot(n: Gd, name: string) =
   let img = n.call("get_viewport").call("get_texture").call("get_image")
   let err = img.call("save_png", userDir/(name & ".png")).integer
   echo "CAPTURE ", name, " error=", err
+  if name == "mods":
+    let w = img.call("get_width").integer.int
+    let h = img.call("get_height").integer.int
+    let scale = min(w/1280, h/720)
+    let pw = int(606*scale)
+    let ph = int(416*scale)
+    let popup = img.call("get_region", recti((w-pw) div 2, (h-ph) div 2, pw, ph))
+    echo "CAPTURE mods-detail error=", popup.call("save_png", userDir/"mods-detail.png").integer
 proc verify(n: Gd) =
   ## Isolated runtime smoke path. Never opens a network listener outside loopback.
   if page == playing and not isReplay and game.first < game.notes.len and time-captureAt > 0.08:
@@ -188,8 +196,17 @@ proc verify(n: Gd) =
     case qaStep
     of 0:
       snapshot(n,"wide")
+      choose(1)
       action("mods")
-      action("mod:12")
+      for item in modIcons:
+        let cmd = "mod:" & $item.id
+        let before = optionValue(item.id)
+        action(cmd)
+        if optionValue(item.id) == before or icons[item.asset].call("get_width").integer <= 0:
+          echo "QA FAILED mod ", item.asset
+        action(cmd)
+      action("mod:20")
+      pref.rules.speed = 0.8
     of 1:
       snapshot(n,"mods")
       action("resetMods")

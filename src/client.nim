@@ -376,7 +376,6 @@ proc heading(title, sub:string)
 include importpage
 include options
 include controls
-include mods
 include screens
 include panels
 include playfield

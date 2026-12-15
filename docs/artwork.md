@@ -11,3 +11,7 @@ Sylphia uses album artwork for track identification. The bundled audio files had
 The game keeps the original local audio edits. Covers identify the associated albums and do not imply that chart audio is an unmodified album master. The map registry credits 4354rty and ob1cb. The original interface icons and record fallback are SVGs. A Redot canvas shader samples two cover textures during transitions and uses soft, lower-resolution mip levels for the acrylic backdrop.
 
 The three OBJ and MTL pairs in `meshes/` are local copies from `%APPDATA%\Rhythia2\meshes`. The default `thinnersquirclemesh.obj` matches the local player selection. Redot imports the original geometry. A separate unlit shader supplies the palette and distance fade during play. The source files in the player directory remain unchanged. Review mesh rights before distribution.
+
+## Mod icons
+
+The eight SVGs in `art/icons/mods` use [Phosphor Icons Core 2.1.1](https://www.npmjs.com/package/@phosphor-icons/core/v/2.1.1) under the [MIT license](Phosphor-LICENSE.txt). Sylphia tints the duotone artwork at runtime, increases the secondary fill opacity and uses a custom crossed-out version of Pause for Disable pause.
