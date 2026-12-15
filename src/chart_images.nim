@@ -100,7 +100,7 @@ func hasCover*(song: Song): bool =
 proc readCover*(song: Song): seq[byte] =
   ## Seek to the validated span only. Recheck offset, length, exact digest
   ## and header against these bytes before offering them to Redot.
-  if not song.hasCover or splitFile(song.path).ext.toLowerAscii() != ".sspm": return
+  if not song.hasCover or splitFile(song.path).ext.toLowerAscii() notin [".sspm", ".phxm"]: return
   try:
     let f = open(song.path, fmRead)
     defer: f.close()

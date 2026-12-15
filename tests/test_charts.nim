@@ -72,6 +72,12 @@ suite "Sylphia chart formats":
     check c.audioExt == ".ogg" and c.audio.len == ogg.len
     check parseSspm(sspmOne(), false).audio.len == 0
 
+  test "legacy private metadata leaves the independently bounded note stream readable":
+    let normal = sspmTwo()
+    let privateTag = normal.replace("extra\x0c","extra\x00")
+    check parseSspm(privateTag).notes == parseSspm(normal).notes
+    expect ValueError: discard parseSspm(normal.replace("ssp_note\x02\x07","ssp_note\x02\x00"))
+
   test "SSPM v2 custom arrays, marker schema and advisory bad hash":
     let c = parseSspm(sspmTwo())
     check c.song.creator == "one, two"

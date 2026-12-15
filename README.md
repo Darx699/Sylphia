@@ -6,7 +6,7 @@ A desktop rhythm game for Redot 26.2 on Windows x64. The game runs in a native N
 
 Run **Sylphia.exe** in the Windows folder. Keep the DLL, PCK and songs folder together. The console wrapper is for diagnostics. No editor or Nim installation is needed to play.
 
-Move the cursor onto each approaching note as it reaches you. You don't need to click. The default uses relative mouse movement. Settings also supports absolute input, sensitivity, timing offset, note size, speed, hitbox, health modifiers, a reduced-motion mode and visual guides. To practise, open **Settings → Modifiers → No fail**.
+Move the cursor onto each approaching note as it reaches you. You don't need to click. The default uses relative mouse movement. Settings also supports absolute input, sensitivity, timing offset, note size, speed, hitbox, health modifiers, a reduced-motion mode and visual guides. To practise, open **Settings → Gameplay → No fail**.
 
 | Control | Action |
 |---|---|
@@ -14,18 +14,20 @@ Move the cursor onto each approaching note as it reaches you. You don't need to 
 | Enter or Space | Play the selected song |
 | /, P, F, Q, R | Search, preview, like, queue, random track |
 | Tab, Shift+Tab, Enter | Move focus and activate controls |
-| H | Open help from the library |
-| Esc | Back, pause or resume. Hold for a second to leave a duel or a no-pause run |
-| R during play | Restart solo |
+| Ctrl+O | Toggle settings from the library and other menus |
+| I, M, H | Import songs, open Mods, open help |
+| Esc | Tap to pause or resume a solo. Hold for 0.85 seconds to leave a run |
+| R during play | Hold for 0.55 seconds to restart solo |
 | Space during a long gap | Skip the break |
 | F11 | Toggle fullscreen |
 
-**Songs → …** opens folder, refresh, discovery and help commands. The filter icon beside search controls ordering, difficulty and liked tracks. The profile button opens the profile manager. Library art fades between albums. Play starts in **Void**, on true black with a thin squircle mesh, a subtle border, a solid white cursor and a short tapered trail. The upper corners show track progress, score and stars. Combo is centered above the playfield. A single energy bar sits below it.
+**Songs → … → Import songs** detects SS+ and Rhythia installations. Select **Link** to play charts in place, or **Copy songs** to install an independent local copy. You can also drop a map folder on the library. See [collection imports](docs/imports.md).
 
-- **Settings → Visuals** controls the border, grid, note mesh, world and trail independently. Choose **Choose image** or drop a local image on this page. Pick **Void** to return to black.
-- **Cursor** controls trail length, thickness, opacity and taper. **Input** includes cursor colour. Click the swatch's value and enter a six-digit RGB code. A 70 ms smart trail is enabled for new profiles. The cursor itself follows raw movement.
-- **Display** controls VSync, render scale, camera and the frame cap up to 1,000 fps or uncapped. This sets an upper limit. Actual frame rate depends on hardware.
-- **General** includes language, online access and a practice start time for solos. Practice runs skip best scores and replay saves. **Replay** controls recording, sampling and the cursor sample cap.
+The filter beside search has separate **Favourites first** and **Liked only** choices. Open **Mods** beside Play to see the icon palette. Hover or tab to a symbol to see its name. The profile button opens the profile manager. Library art fades between albums. Play starts in **Void**, on true black with a thin squircle mesh, a subtle border, a solid white cursor and a short tapered trail. The upper corners show track progress, score and stars. Combo is centered above the playfield. A single energy bar sits below it.
+
+- Search across six categories in **Settings**. **Notes** contains approach rate and note meshes. **Cursor** contains cursor size, tablet mode, colour and trail controls. **Visuals** controls the border, grid, custom image, HUD and world.
+- **General** includes UI scale, FPS, VSync, render scale, language, replay settings and [Discord presence](docs/discord.md). **Gameplay** includes the practice start time. Practice runs skip best scores and replay saves.
+- **Audio** lets you select an output and hear a test. New profiles preview music automatically. An existing profile retains its previous preview setting.
 
 The native Redot camera and MultiMesh render the 3D notes. See [settings](docs/settings.md) for all control groups.
 
@@ -37,7 +39,7 @@ Each hit is worth 50 points. The 10th, 20th and 30th consecutive hits raise the 
 
 Sylphia keeps its own data in `%APPDATA%\Sylphia`. The client does not write into the original Rhythia directories. To copy compatible settings and favourites, open **Settings → Profiles**. Old scores and replays are not automatically migrated.
 
-Drop one SSPM, TXT plus audio, SSPMR package, or Vulnus folder on the library. Drop an SSPRE recording to play it against a matching installed chart. Additional absolute paths go in `map_folders.txt` or `vmap_folders.txt`, one folder per line in the user directory. Refresh after changing the files. The library indexes local content on a worker. Artwork can come from the chart, a companion file, or supported audio tags.
+Drop one PHXM, SSPM, TXT plus audio, SSPMR package, or Vulnus folder on the library. Drop an SSPRE recording to play it against a matching installed chart. Additional absolute paths go in `map_folders.txt` or `vmap_folders.txt`, one folder per line in the user directory. Refresh after changing the files. The library indexes local content on a worker. Artwork can come from the chart, a companion file, or supported audio tags.
 
 - [Charts, covers and imports](docs/charts.md)
 - [Rules, timing and replays](docs/rhythm.md)
@@ -74,7 +76,7 @@ The Windows distribution lands under `build/windows` unless `-Destination` is se
 
 This is a playable development build. The local fork preserves upstream history at c087830, plus a separate `reference/redot-26.2` branch containing the previously uncommitted Redot source and selected legacy edits. The working branch is `sylphia`. It targets the newer single-player project and adds private duels. No upstream or public repository was modified.
 
-Current differences include English, French and Spanish interface coverage, a smaller selection of bundled worlds and presentation options, and no VR, Discord, automatic update service, executable mod worlds, Steam matchmaking, relay, or ranked service. Some lower-level errors remain in English. The UI uses a fixed 16:9 canvas with letterboxing. Cover decoding, imports and replay file validation can still block briefly on large files. The game has not passed broad hardware, input-latency, accessibility or internet playtesting. See [roadmap](ROADMAP.md) and [validation](docs/validation.md).
+Current differences include English, French and Spanish interface coverage, a smaller selection of bundled worlds and presentation options, and no VR, automatic update service, executable mod worlds, Steam matchmaking, relay, or ranked service. Some lower-level errors remain in English. Menus remain centered on ultrawide displays. The playfield keeps square proportions while the HUD moves to the edges. Cover decoding, imports and replay file validation can still block briefly on large files. The game has not passed broad hardware, input-latency, accessibility or internet playtesting. See [roadmap](ROADMAP.md) and [validation](docs/validation.md).
 
 ## Credits and distribution
 

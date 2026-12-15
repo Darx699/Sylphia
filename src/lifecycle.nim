@@ -22,11 +22,18 @@ proc draw(n: Gd) =
   if not initialized: return
   targets.setLen(0)
   hoverHint = ""
-  if page in {playing, paused}: playfield()
+  if page in {playing, paused}:
+    drawSpace(1)
+    textZoom = 1
+    playfield()
   else:
-    if page == configPage and tab == 3 and pref.world != 0:
-      box(0, 0, 1280, 720, rgb(0))
-      if pref.world != 3: picture(art[min(pref.world, 4)], 0, 0, 1280, 720, white.fade(0.23))
+    menuSpace()
+    if page == configPage and tab == 3 and settingsQuery.len==0 and pref.world != 0:
+      wholeScreen(rgb(0))
+      if pref.world != 3:
+        let w = viewW/menuScale
+        let h = viewH/menuScale
+        picture(art[min(pref.world,4)],640-w/2,360-h/2,w,h,white.fade(0.23))
     if page != results: nav()
     case page
     of libraryPage: libraryScreen()
@@ -34,6 +41,7 @@ proc draw(n: Gd) =
     of tapesPage: tapesScreen()
     of duelPage: duelScreen()
     of catalogPage: catalogScreen()
+    of importPage: importScreen()
     of results: resultScreen()
     else: discard
   if popover != "": drawPopover()
@@ -43,7 +51,7 @@ proc draw(n: Gd) =
     let ty = if pointerY < 90: pointerY+32 else: pointerY-56
     glass(tx, ty, 152, 34, navy, 12)
     rawCenter(tx+4, ty+22, 144, hoverHint, 14, white, regular)
-  if loading != idleLoad:
+  if loading notin {idleLoad,previewLoad}:
     targets.setLen(0)
     box(0, 0, 1280, 720, navy.fade(0.75))
     center(420, 335, 440, "Preparing audio…", 29, mint)
@@ -51,6 +59,14 @@ proc draw(n: Gd) =
   if keyboardNav and focus in 0..<targets.len:
     let t = targets[focus]
     frame(t.x-3, t.y-3, t.w+6, t.h+6, yellow, 2)
+  edgeHud()
+  if held.len > 0 and page in {playing,paused}:
+    let amount = clamp((time-heldSince)/holdDuration(),0.0,1.0)
+    if amount > 0.075:
+      let y = if page == paused: 582.0 else: 599.0
+      center(480,y,320,if held=="retry": "Restart" else: "Leave track",17,white)
+      glass(498,y+17,284,5,white.fade(0.21),2,0)
+      glass(498,y+17,284*amount,5,if held=="retry": mint else: peach,2,0)
   if time < until:
     glass(312, 94, 656, 49, navy.fade(0.95), 18, 17)
     rawCenter(318, 125, 644, tr(message.short(480)).short(86), 16, mint)
@@ -159,10 +175,130 @@ proc verify(n: Gd) =
     elif game.first < 4 or "--full" in args or "--showcase" in args:
       let note = game.notes[game.first]
       let motion = create("InputEventMouseMotion")
+      if pref.tablet:
+        motion.call("set_position",vec(viewW*(0.5+(note.x-1)/3),viewH*(0.5+(note.y-1)/3)))
       let delta = vec((note.x-cx)/(0.018*pref.sensitivity), (note.y-cy)/(0.018*pref.sensitivity))
       motion.call("set_screen_relative", delta)
       motion.call("set_relative", delta)
       singleton("Input").call("parse_input_event", motion)
+  if "--ui-test" in args:
+    if frameNo<10 or scanning: return
+    if screenFrame<4 or time-qaTime<0.24: return
+    qaTime=time
+    case qaStep
+    of 0:
+      snapshot(n,"wide")
+      action("mods")
+      action("mod:12")
+    of 1:
+      snapshot(n,"mods")
+      action("resetMods")
+      action("dismiss")
+      key(79,0,false,true)
+      action("settingSearch")
+      for ch in "cursor": key(0,ord(ch),false,false)
+    of 2:
+      snapshot(n,"search")
+      action("settingClear")
+      action("tab:2")
+      adjust(96,1)
+      adjust(96,1)
+      adjust(97,1)
+      adjust(83,1)
+      adjust(99,1)
+      let old = pref
+      nameEntry = "Saved"
+      action("addprofile")
+      if pref.name!="Saved" or pref.uiScale != old.uiScale or not pref.tablet or not pref.rainbowHud or
+          data.profiles[0].name=="Saved": echo "QA FAILED profile"
+      else: echo "QA PROFILE clone ok"
+    of 3:
+      snapshot(n,"notes")
+      action("library")
+      action("play")
+    of 4:
+      if page!=playing: return
+      let drag=create("InputEventScreenDrag")
+      drag.call("set_position",vec(viewW*0.75,viewH*0.25))
+      input(n,drag)
+      if abs(cx-1.75)>0.01 or abs(cy-0.25)>0.01: echo "QA FAILED tablet ",cx," ",cy
+      else: echo "QA TABLET mapped"
+      key(82,0,false,false)
+    of 5:
+      snapshot(n,"restart")
+    of 6:
+      if held.len>0: return
+      if page!=playing or game.timeUs>0: echo "QA FAILED hold restart"
+      else: echo "QA HOLD restart ok"
+      key(escKey,0,false,false)
+    of 7:
+      snapshot(n,"leave")
+    of 8:
+      if held.len>0: return
+      if page!=libraryPage: echo "QA FAILED hold quit"
+      else: echo "QA HOLD quit ok"
+      action("favorite")
+      action("favFirst")
+      if songs[matchesIdx[0]].fingerprint notin pref.favorites: echo "QA FAILED favourite"
+      else: echo "QA FAVOURITE first"
+      quitSoon=true
+    else: discard
+    inc qaStep
+    return
+  if "--sources" in args:
+    if time > 110:
+      echo "QA TIMEOUT sources"
+      quitSoon = true
+    elif qaStep == 0 and frameNo >= 8 and not scanning:
+      action("import")
+      for c in collections: echo "QA SOURCE ", c.label," files=",c.files
+      qaStep = 1
+    elif qaStep == 1 and screenFrame > 4:
+      snapshot(n,"import")
+      if "--copy-test" in args:
+        if collections.len > 0: action("copySongs:0")
+      else:
+        for i in 0..<collections.len: action("link:" & $i)
+      qaStep = 2
+    elif qaStep == 2 and not copying and not scanning:
+      echo "QA IMPORT songs=",songs.len," rejected=",skippedCount
+      if songs.len > 3:
+        choose(songs.high)
+        action("library")
+        action("play")
+        qaStep = 3
+      else: quitSoon=true
+    elif qaStep == 3 and page == playing and game.timeUs>100000:
+      echo "QA IMPORT PLAY notes=",game.notes.len
+      quitSoon = true
+    return
+  if "--sound-test" in args:
+    if time > 12:
+      echo "QA TIMEOUT audio"
+      quitSoon = true
+    elif qaStep == 0 and frameNo >= 8 and not scanning:
+      action("config")
+      action("tab:5")
+      action("soundCheck")
+      qaStep = 1
+    elif qaStep == 1 and previewing:
+      qaTime = time
+      qaStep = 2
+    elif qaStep == 2:
+      qaScore = max(qaScore,int(audioMeter*100))
+      if time-qaTime > 2.5:
+        echo "QA AUDIO mix=", singleton("AudioServer").call("get_mix_rate"), " meter=",qaScore, " dB=",peakDb()
+        snapshot(n,"audio")
+        action("soundCheck")
+        qaTime = time
+        qaStep = 3
+    elif qaStep == 3 and time-qaTime > 0.4:
+      fx(0,pref.effects)
+      qaStep = 4
+    elif qaStep == 4 and time-qaTime > 0.47:
+      echo "QA FX dB=", peakDb()
+      quitSoon = true
+    return
   if "--fixture" in args:
     if time > 16:
       echo "QA TIMEOUT fixture"
@@ -322,6 +458,8 @@ proc tick(n: Gd, dt: float64) =
     return
   inc frameNo
   inc screenFrame
+  if page == configPage and (tab == 5 or 40 in visibleSettings):
+    audioMeter = max(audioMeter-dt*1.7,clamp((peakDb()+60)/60,0.0,1.0))
   if previewing and time >= previewUntil: endPreview()
   if pref.autoPreview and page == libraryPage and songs.len > 0 and matchesIdx.len > 0 and "--verify" notin args:
     if lastPreview != current.fingerprint:
@@ -351,23 +489,35 @@ proc tick(n: Gd, dt: float64) =
   if saveTimer > 0:
     saveTimer-=dt
     if saveTimer <= 0: persist()
+  importTick()
+  if not headless and "--verify" notin args and time>=presenceAt:
+    presenceAt=time+0.5
+    let state=case page
+      of playing: (if isDuel: "Playing a duel" elif isReplay: "Watching a replay" else: "Playing solo")
+      of paused: "Paused"
+      of results: "Viewing results"
+      of duelPage: "In a duel lobby"
+      else: "Browsing songs"
+    let details=if page==playing: chart.song.title.short(65) else: "Sylphia"
+    updatePresence(pref.online and pref.discord,details,state)
   pollNetwork()
+  tickHold(n)
   if page == playing:
-    if escDown and time-escTime > 1.0:
-      escDown = false
-      leavePlay()
-    elif not headless and not isDuel and not isReplay and not pref.noPause and
+    if not headless and not isDuel and not isReplay and not pref.noPause and
          "--verify" notin args and not n.call("get_window").call("has_focus").boolean:
       pauseGame()
     else: stepGame(dt)
   if "--verify" in args: verify(n)
+  layout(n)
   updateNotes()
   n.call("queue_redraw")
 proc bye(n: Gd) =
   if initialized:
     initialized = false
+    closePresence()
     disconnect()
     stopCatalog()
+    stopCopy()
     stopScan()
     stopLoader()
     freeNotes()

@@ -24,6 +24,21 @@ proc initSound*(n: Gd) =
     clips[i] = player(n)
     clips[i].call("set_stream", loadResource("res://sfx/" & s & ".wav"))
     clips[i].call("set_max_polyphony", 8)
+proc outputDevices*(): seq[string] =
+  result = @["Default"]
+  let devices = mixer.call("get_output_device_list")
+  for i in 0..<devices.call("size").integer:
+    let name = $devices.at(i)
+    if name.len in 1..1024 and name notin result: result.add name
+
+proc activeDevice*(): string = $mixer.call("get_output_device")
+proc chooseOutput*(name:string) =
+  let target = if name.len > 0 and name in outputDevices(): name else: "Default"
+  if target != activeDevice(): mixer.call("set_output_device",target)
+proc peakDb*(): float =
+  max(mixer.call("get_bus_peak_volume_left_db",0,0).number,
+      mixer.call("get_bus_peak_volume_right_db",0,0).number)
+proc setGain*(level:int) = musicNode.call("set_volume_db",volume(level))
 proc stopMusic*() =
   musicNode.call("stop")
   musicNode.call("set_stream_paused", false)

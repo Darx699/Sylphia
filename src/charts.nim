@@ -180,6 +180,7 @@ proc vulnus(data: string): Chart =
 
 include chart_images
 include chart_sspm
+include chart_phxm
 
 proc filenameExt(path: string): string = splitFile(path).ext.toLowerAscii()
 
@@ -196,7 +197,7 @@ proc decode(source: Song, indexing: bool): Chart =
   let data = if source.raw != "": source.raw
              elif kind == ".txt": readBounded(source.path, MaxText)
              elif kind == ".json": readBounded(source.path, MaxJson)
-             elif kind == ".sspm": readBounded(source.path, MaxMedia)
+             elif kind in [".sspm", ".phxm"]: readBounded(source.path, MaxMedia)
              else: raise newException(ValueError, "Unsupported chart type")
   let hash = sha256Hex(data)
   if not indexing:
@@ -206,6 +207,7 @@ proc decode(source: Song, indexing: bool): Chart =
   of ".txt": result = parseRaw(data)
   of ".json": result = vulnus(data)
   of ".sspm": result = parseSspm(data, not indexing and source.audioPath == "")
+  of ".phxm": result = parsePhxm(data, not indexing and source.audioPath == "")
   else: raise newException(ValueError, "Unsupported chart type")
 
   if indexing:

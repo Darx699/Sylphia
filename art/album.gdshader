@@ -8,6 +8,8 @@ uniform sampler2D previous : source_color, filter_linear_mipmap, repeat_disable;
 uniform float blend_amount = 1.0;
 uniform float detail = 1.0;
 uniform float darkness = 0.0;
+uniform vec2 viewport_size = vec2(1280.0,720.0);
+uniform float ui_scale = 1.0;
 
 vec3 jacket(vec2 p, float mip) {
     vec3 now = textureLod(album, p, mip).rgb;
@@ -15,7 +17,7 @@ vec3 jacket(vec2 p, float mip) {
     return mix(textureLod(previous,p,mip).rgb,now,blend_amount);
 }
 void fragment() {
-    vec2 p = UV * vec2(1280.0,720.0);
+    vec2 p = (UV-.5)*viewport_size/ui_scale+vec2(640.,360.);
     vec2 uv = (p - vec2(889.,270.)) / 600. + .5;
     vec2 spread = UV*vec2(.79,.66)+vec2(.11,.12);
     vec3 haze = jacket(spread,5.3) * .46 + jacket(spread,6.6) * .54;

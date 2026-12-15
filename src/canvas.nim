@@ -12,6 +12,7 @@ type
     action*: string
 var
   canvas*: Gd
+  textZoom* = 1.0
   fonts: array[Face, Gd]
   art*: array[5, Gd]
 
@@ -73,14 +74,14 @@ proc star*(x, y, r: float, c: Ink) =
 
 proc rawLabel*(x, y: float, s: string, size: int, c = white, face = regular, w = -1.0, align = 0) =
   if s.len == 0: return
-  var px = size
-  if w > 0 and s.len * size > w.int:
-    let key = (s, size, face)
+  var px = int(round(size.float*textZoom))
+  if w > 0 and s.len * px > w.int:
+    let key = (s, px, face)
     if key notin widths:
       if widths.len >= 1024: widths.clear()
-      widths[key] = fonts[face].call("get_string_size", s, 0, -1.0, size).point.x.float
+      widths[key] = fonts[face].call("get_string_size", s, 0, -1.0, px).point.x.float
     let full = widths[key]
-    if full > w: px = min(size, max(11, floor(size.float * (w-2) / full).int))
+    if full > w: px = min(px, max(11, floor(px.float * (w-2) / full).int))
   canvas.call("draw_string", fonts[face], vec(x, y), s, align, w, px, c)
 proc rawCenter*(x, y, w: float, s: string, size: int, c = white, face = heavy) =
   rawLabel(x, y, s, size, c, face, w, 1)

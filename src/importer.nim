@@ -14,8 +14,12 @@ type
     dir: string
     remaining: int64
     artworkBudget: int
+    cancelled: proc(): bool {.gcsafe.}
 
 proc reject(message: string) {.noreturn.} = raise newException(ValueError, message)
+
+proc checkpoint(stage: Staging) =
+  if stage.cancelled != nil and stage.cancelled(): reject("Import cancelled")
 
 proc localFile(path: string): string =
   if path.len notin 1..4096 or '\0' in path: reject("Invalid import path")
@@ -25,6 +29,7 @@ proc localFile(path: string): string =
     reject("Select a regular local file")
 
 proc reserve(stage: var Staging, size: int64) =
+  stage.checkpoint()
   if size <= 0 or size > MaxFile or size > stage.remaining:
     reject("Import package is empty or too large")
   stage.remaining -= size
@@ -59,6 +64,7 @@ proc copy(stage: var Staging, name, source: string) =
   defer: output.close()
   var buffer = newString(64*1024)
   while left > 0:
+    stage.checkpoint()
     let n = min(left, buffer.len).int
     if input.readBuffer(addr buffer[0], n) != n or output.writeBuffer(addr buffer[0], n) != n:
       reject("Short read or write while staging package")
@@ -123,22 +129,19 @@ proc publish(source, target: string) =
   else:
     moveDir(source, target)
 
-proc importContent*(path, dataDir: string, audioPath = ""): seq[Song] =
-  ## dataDir is Sylphia's user directory, not the maps subdirectory.
-  if dataDir == "" or '\0' in dataDir or path == "" or '\0' in path:
+proc stagePackage*(source, dataDir: string, incoming: seq[Song],
+                   cancelled: proc(): bool {.gcsafe.} = nil): seq[Song] =
+  ## Shared transaction for validated input. The caller checks the destination
+  ## index first. Bulk import keeps one index for the entire worker lifetime.
+  if dataDir == "" or '\0' in dataDir or incoming.len notin 1..1024:
     reject("Invalid content directory")
-  let source = localFile(if dirExists(path): path / "meta.json" else: path)
-  let audio = if audioPath == "": "" else: localFile(audioPath)
-  let incoming = importSources(source, audio)
   let base = absolutePath(dataDir).normalizedPath()
   let maps = base / "maps"
   if symlinkExists(base) or symlinkExists(maps): reject("Linked destination folder")
-  result = existing(incoming, base)
-  if result.len != 0: return
-
+  if cancelled != nil and cancelled(): reject("Import cancelled")
   createDir(maps)
   var stage = Staging(dir: createTempDir(".import-", "", maps), remaining: MaxPackage,
-                      artworkBudget: 64*1024*1024)
+                      artworkBudget: 64*1024*1024, cancelled: cancelled)
   var published = false
   defer:
     if not published and stage.dir.parentDir() == maps and not symlinkExists(stage.dir):
@@ -148,6 +151,7 @@ proc importContent*(path, dataDir: string, audioPath = ""): seq[Song] =
   else: stage.copyRegistry(incoming)
 
   let registry = stage.dir / (if vulnus: "meta.json" else: "pack.sspmr")
+  stage.checkpoint()
   result = importSources(registry)
   if result.len != incoming.len: reject("Staged package is incomplete")
   var identity: string
@@ -163,5 +167,18 @@ proc importContent*(path, dataDir: string, audioPath = ""): seq[Song] =
     song.path = target / song.path.extractFilename()
     if song.audioPath != "": song.audioPath = target / song.audioPath.extractFilename()
     if song.artworkPath != "": song.artworkPath = target / song.artworkPath.extractFilename()
+  stage.checkpoint()
   publish(stage.dir, target)
   published = true
+
+proc importContent*(path, dataDir: string, audioPath = ""): seq[Song] =
+  ## dataDir is Sylphia's user directory, not the maps subdirectory.
+  if dataDir == "" or '\0' in dataDir or path == "" or '\0' in path:
+    reject("Invalid content directory")
+  let source = localFile(if dirExists(path): path / "meta.json" else: path)
+  let audio = if audioPath == "": "" else: localFile(audioPath)
+  let incoming = importSources(source, audio)
+  let base = absolutePath(dataDir).normalizedPath()
+  if symlinkExists(base) or symlinkExists(base / "maps"): reject("Linked destination folder")
+  result = existing(incoming, base)
+  if result.len == 0: result = stagePackage(source, base, incoming)

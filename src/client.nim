@@ -3,13 +3,13 @@
 import std/[algorithm, math, os, random, sets, strutils, tables, times]
 from std/unicode import Rune, toUTF8, runeSubStr, runeLen
 import redot, canvas, sound, charts, libraryworker, profile, rhythm, replays, peer, album
-import trail
+import trail, sources, bulk, presence
 import importer, migration, catalog, worlds, prepare
 
 type
   LoadMode = enum idleLoad, soloLoad, queueLoad, tapeLoad, duelLoad, previewLoad
-  Page = enum libraryPage, duelPage, tapesPage, configPage, catalogPage, playing, paused, results
-  Field = enum inactive, searchField, ipField, nameField, tintField
+  Page = enum libraryPage, duelPage, tapesPage, configPage, catalogPage, playing, paused, results, importPage
+  Field = enum inactive, searchField, ipField, nameField, tintField, settingField
 
   Flash = tuple[x,y,born:float, hit:bool]
   Summary = object
@@ -17,6 +17,14 @@ type
 var
   page: Page
   loading: LoadMode
+  outputName: string
+  audioMeter: float
+  settingsQuery: string
+  settingsPage: int
+  viewW = 1280.0
+  viewH = 720.0
+  menuScale = 1.0
+  layoutDirty = true
   previewing: bool
   previewUntil: float
   edit: Field
@@ -46,7 +54,7 @@ var
   path: History
   bursts: seq[Flash]
   practice: bool
-  previewAt: float
+  previewAt, presenceAt: float
   lastPreview: string
   quitSoon, headless, initialized: bool
   captureAt: float
@@ -78,8 +86,11 @@ proc persist() =
   saveTimer = 0
 proc dirty() = saveTimer = 0.35
 proc setMode() =
+  layoutDirty = true
   languageId = pref.language
+  if not headless: chooseOutput(pref.audioOutput)
   singleton("AudioServer").call("set_bus_volume_db",0,if pref.master == 0: -80.0 else: 20*log10(pref.master/100))
+  outputName = activeDevice()
   if headless: return
   let ds = singleton("DisplayServer")
   if "--verify" notin args:
@@ -92,6 +103,9 @@ proc changePage(next: Page) =
   endPreview()
   cancelPending()
   page = next
+  if next == configPage:
+    settingsQuery.setLen(0)
+    settingsPage = 0
   screenFrame = 0
   focus = -1
   edit = inactive
@@ -100,7 +114,7 @@ proc changePage(next: Page) =
   popover = ""
   showHelp = false
   confirmDelete = false
-  let mode = if page != playing or isReplay: 0 elif pref.absolute or not pref.lockMouse: 1 else: 2
+  let mode = if page != playing or isReplay: 0 elif pref.tablet or pref.absolute or not pref.lockMouse: 1 else: 2
   if mode == 2: captureAt = time
   singleton("Input").call("set_mouse_mode", mode)
 proc tellPeer() =
@@ -130,6 +144,9 @@ proc filter() =
       of 1: cmpIgnoreCase(songs[a].title, songs[b].title)
       of 2: cmp(songs[a].difficulty, songs[b].difficulty)
       of 3: cmpIgnoreCase(songs[a].creator, songs[b].creator)
+      of 5:
+        let fav = cmp(songs[b].fingerprint in pref.favorites,songs[a].fingerprint in pref.favorites)
+        if fav != 0: fav else: cmpIgnoreCase(songs[a].title,songs[b].title)
       else: cmp(songs[a].durationUs, songs[b].durationUs))
   if matchesIdx.len > 0 and selected notin matchesIdx:
     endPreview()
@@ -144,7 +161,9 @@ proc clearFilters() =
   filter()
 proc choose(i: int) =
   if i notin 0..<songs.len: return
-  if selected != i: endPreview()
+  if selected != i:
+    endPreview()
+    if loading == previewLoad: cancelPending()
   selected = i
   keepVisible()
   tellPeer()
@@ -152,7 +171,10 @@ proc navigate(delta: int) =
   if matchesIdx.len == 0: return
   choose(matchesIdx[(matchesIdx.find(selected)+delta+matchesIdx.len) mod matchesIdx.len])
 proc scan() =
-  startScan(libraryRoots(userDir), userDir/"library-cache.json")
+  var roots = libraryRoots(userDir)
+  try: roots.add linkedRoots(userDir)
+  except CatchableError as e: report(e.msg)
+  startScan(roots, userDir/"library-cache.json")
   scanning = true
 proc updateLibrary(lib: sink Library) =
   let fp = if songs.len > 0: current.fingerprint else: ""
@@ -307,10 +329,8 @@ proc finish() =
       " failed=", game.failed
 proc pauseGame() =
   if isDuel:
-    report("Duels cannot pause. Hold Esc to leave.")
     return
   if pref.noPause and not isReplay:
-    report("Pausing is disabled. Hold Esc to leave.")
     return
   hold(true)
   if not isReplay and resumeIn <= 0: game.recordPause()
@@ -351,8 +371,12 @@ proc stepGame(dt: float) =
   if isDuel: publishStats()
   if game.done: finish()
 
+func cycle(t:float):Ink
+proc heading(title, sub:string)
+include importpage
 include options
 include controls
+include mods
 include screens
 include panels
 include playfield

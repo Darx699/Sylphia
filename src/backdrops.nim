@@ -2,7 +2,7 @@
 var
   worldsList: seq[World]
   jackets: array[4, Gd]
-  surface, material, cover, lastCover, backgroundLayer: Gd
+  blank, surface, material, cover, lastCover, backgroundLayer: Gd
   covers: Table[string, Gd]
   coverOrder: seq[string]
   coverKey: string
@@ -43,7 +43,7 @@ proc initAlbums(n: Gd) =
   backgroundLayer.call("set_layer", -1)
   n.call("add_child", backgroundLayer)
   # BG_CANVAS retains the previous frame unless we paint the whole viewport.
-  let blank = create("ColorRect")
+  blank = create("ColorRect")
   blank.call("set_size", vec(1280, 720))
   blank.call("set_color", rgb(0x06070b))
   blank.call("set_mouse_filter", 2)
@@ -61,6 +61,7 @@ proc setAlbum(next: Gd, animate: bool) =
   material.call("set_shader_parameter", "album", cover)
   transitionStart = if animate: time else: time-1.0
 proc freeAlbums() =
+  reset blank
   reset surface
   reset backgroundLayer
   reset material

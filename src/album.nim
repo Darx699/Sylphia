@@ -228,7 +228,7 @@ proc tagged(song: Song): seq[byte] =
   let embedded = song.audioPath == ""
   let path = if embedded: song.path else: song.audioPath
   let ext = path.splitFile().ext.toLowerAscii()
-  if (embedded and ext != ".sspm") or (not embedded and ext notin [".mp3",".ogg"]): return
+  if (embedded and ext notin [".sspm", ".phxm"]) or (not embedded and ext notin [".mp3",".ogg"]): return
   if not local(path): return
   let f = open(path,fmRead)
   defer: f.close()

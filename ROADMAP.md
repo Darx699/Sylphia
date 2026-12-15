@@ -14,6 +14,12 @@ The Windows x64 desktop game is the first target. The baseline is the local Redo
 
 Milestones 1–6 have a working Windows build. [Validation](docs/validation.md) lists the evidence and gaps. Milestone 7 remains open.
 
+## Version 0.2.0
+
+The second Windows package adds SS+ and Rhythia linking and copying, stored PHXM loading, audio diagnostics, a responsive ultrawide viewport, absolute tablet mapping and Discord IPC. The settings search spans 100 rows across six categories. Profiles preserve current preferences when saved under a new name. The library has separate favourite filtering and sorting, plus an icon-based Mods popup.
+
+Next, measure real pen and mouse latency, validate Discord under a dedicated Sylphia application ID, verify audio devices and hot swapping, play a full duel across two PCs, and test common monitor sizes and UI scale extremes. Keep the 0.1.0 and 0.2.0 tags as reproducible checkpoints.
+
 ## Quality targets
 
 - Audio leads the chart during playback. Measure input to visible response and 99th percentile frame times on named hardware. Target under 6.94 ms per frame at 144 Hz on the reference PC, with 60 Hz fallback. Avoid allocations proportional to chart length per frame.

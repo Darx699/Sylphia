@@ -1,0 +1,170 @@
+## settingsScreen is included after controls and screens.
+from std/unicode import toLower
+
+proc settingsText(en, fr, es: string): string =
+  case languageId
+  of 1: fr
+  of 2: es
+  else: en
+
+proc localSetting(id: int): string =
+  case id
+  of 96: settingsText("UI scale", "Échelle de l’interface", "Escala de interfaz")
+  of 97: settingsText("Show FPS", "Afficher les IPS", "Mostrar FPS")
+  of 98: settingsText("Discord presence", "Statut Discord", "Estado en Discord")
+  of 99: settingsText("Tablet mode", "Mode tablette", "Modo tableta")
+  else: tr(optionName(id))
+
+proc settingTabName(index: int): string =
+  if index == 1: settingsText("Gameplay", "Jeu", "Juego")
+  else: tr(settingsTabs[index])
+
+proc searchKey(s: string): string =
+  result = s.toLower()
+  for (accent, plain) in [("á","a"),("à","a"),("â","a"),("ä","a"),("é","e"),("è","e"),
+                          ("ê","e"),("ë","e"),("î","i"),("í","i"),("ï","i"),("ñ","n"),
+                          ("ó","o"),("ô","o"),("ú","u"),("ù","u"),("û","u"),("ç","c"),
+                          ("’"," "),("'"," "),("-"," ")]:
+    if accent in result: result = result.replace(accent, plain)
+
+proc matchingSettings(): seq[int] =
+  ## A search spans all categories and accepts English or localised labels.
+  ## Cache the result until the keyboard input or locale changes.
+  var lastSearch {.global.}: string
+  var lastLanguage {.global.}: int
+  var ids {.global.}: seq[int]
+  if settingsQuery.strip.len == 0:
+    if tab in 0..<profileTab: return rows[tab]
+    return
+  if settingsQuery != lastSearch or languageId != lastLanguage:
+    lastSearch = settingsQuery
+    lastLanguage = languageId
+    ids.setLen(0)
+    let words = searchKey(settingsQuery).splitWhitespace()
+    for category, section in rows:
+      let group = settingsTabs[category] & " " & settingTabName(category)
+      for id in section:
+        var names = group & " " & optionName(id) & " " & localSetting(id)
+        case id
+        of 23: names.add " approach speed note speed"
+        of 24: names.add " image background wallpaper " & tr("Choose image") & " " & tr("Choose a background")
+        of 40: names.add " audio output speakers headphones device " & tr("Audio output") & " " & tr("Test audio")
+        of 88..90: names.add " replay " & tr("Replay")
+        of 96: names.add " interface size zoom"
+        of 97: names.add " frame rate counter"
+        of 98: names.add " rich presence rpc"
+        of 99: names.add " stylus pen"
+        else: discard
+        let key = searchKey(names)
+        var ok = true
+        for word in words:
+          if word notin key:
+            ok = false
+            break
+        if ok: ids.add id
+  ids
+
+proc drawSettingRow(slot, id: int) =
+  let (x, y) = settingPosition(slot)
+  let value = optionValue(id)
+  let toggle = value in ["On", "Off"] and id notin [24, 46, 85]
+  let over = toggle and hot(x, y, settingWidth, settingHeight, "option:" & $(id+1))
+  glass(x, y, settingWidth, settingHeight, white.fade(if over: 0.118 else: 0.057), 16, if over: 25 else: 8)
+  rawLabel(x+20, y+35, localSetting(id), 18, white, heavy, if toggle: 336 else: 268)
+  if toggle:
+    let enabled = value == "On"
+    let ink = if enabled: mint else: dim
+    right(x+355, y+35, 115, value, 16, ink, regular)
+    glass(x+488, y+15, 56, 28, ink.fade(if enabled: 0.28 else: 0.11), 14, if over: 36 else: 12)
+    disc(x+(if enabled: 529 else: 503), y+29, 10, if over: white else: ink)
+    return
+  if id == 85:
+    if hot(x+350, y+8, 151, 42, "tint") or edit == tintField:
+      glass(x+350, y+8, 151, 42, white.fade(0.10))
+    disc(x+286, y+29, 7, rgb(pref.cursorColor))
+  button(x+304, y+8, 42, 42, "−", "option:" & $(-id-1))
+  let display = if id == 85 and edit == tintField: tintEntry.short(10) & "│"
+                elif id == 24 and pref.world >= 4: value
+                else: tr(value)
+  rawCenter(x+350, y+35, 148, display, 17, mint)
+  button(x+504, y+8, 42, 42, "+", "option:" & $(id+1))
+
+proc drawProfileSettings() =
+  glass(60, 237, 564, 214, white.fade(0.055), 24, 10)
+  glass(638, 237, 564, 214, white.fade(0.055), 24, 10)
+  label(84, 279, "Active profile   /   " & $data.profiles.len & " saved", 17, dim)
+  rawLabel(84, 340, pref.name, 31, mint, heavy, 509)
+  button(84, 373, 248, 51, "Switch profile", "setprofile", false, not connected and data.profiles.len > 1)
+  button(346, 373, 251, 51, if confirmDelete: "Confirm delete" else: "Delete", "delete", false,
+    not connected and data.profiles.len > 1)
+  label(662, 279, "New profile", 17, dim)
+  field(662, 303, 514, nameEntry, "Enter a display name", "name", edit == nameField)
+  button(662, 373, 514, 51, "Save as new profile", "addprofile", true, not connected and
+    nameEntry.strip.len > 0 and data.profiles.len < 16)
+  rawLabel(662, 484, settingsText("New profiles copy your current settings.",
+    "Les nouveaux profils reprennent tes réglages actuels.",
+    "Los perfiles nuevos copian tus ajustes actuales."), 16, dim, regular, 529)
+  button(60, 537, 401, 50, "Copy old Rhythia 2 settings", "migrate", false,
+    not connected and data.profiles.len < 16)
+  label(61, 623, "Imports the active settings and matching favourites into a new profile. Original files stay intact.",
+    17, dim, regular, 1128)
+
+proc drawAudioPicker() =
+  label(62, 602, "Audio output", 17, dim, regular, 155)
+  button(220, 574, 43, 43, "−", "audioDevice:-1")
+  rawCenter(269, 602, 411, if outputName == "Default": tr("System default") else: outputName.short(48), 16, white)
+  button(686, 574, 43, 43, "+", "audioDevice:1")
+  box(752, 594, 205, 4, white.fade(0.13))
+  box(752, 594, 205*audioMeter, 4, mint)
+  button(978, 574, 223, 43, if previewing: "Stop" else: "Test audio", "soundCheck")
+
+proc settingsScreen() =
+  let searching = settingsQuery.strip.len > 0
+  visibleSettings.setLen(0)
+  label(60, 151, "Settings", 36, white, heavy, 298)
+  rawLabel(369, 147, pref.name.short(28), 16, dim, regular, 257, 2)
+  let hint = settingsText("Search all settings", "Rechercher un réglage", "Buscar en todos los ajustes")
+  field(655, 113, if searching: 439 else: 547, settingsQuery, hint, "settingSearch", edit == settingField)
+  if searching: button(1105, 113, 97, 46, "Clear", "settingClear")
+  for i in 0..profileTab:
+    let x = 60.0 + i.float*164
+    let selectedTab = i == tab and not searching
+    let over = hot(x, 174, 158, 44, "tab:" & $i)
+    if selectedTab or over:
+      glass(x, 174, 158, 44, if selectedTab: mint.fade(0.14) else: white.fade(0.08), 17, 0)
+    rawCenter(x+6, 202, 146, settingTabName(i), 17, if selectedTab: mint elif over: white else: dim)
+  if tab == profileTab and not searching:
+    drawProfileSettings()
+  else:
+    let ids = matchingSettings()
+    let last = max(0, (ids.len-1) div settingsPerPage)
+    settingsPage = clamp(settingsPage, 0, last)
+    let first = settingsPage * settingsPerPage
+    for i in first ..< min(first+settingsPerPage, ids.len): visibleSettings.add ids[i]
+    for slot, id in visibleSettings: drawSettingRow(slot, id)
+    if ids.len == 0:
+      rawCenter(60, 363, 1142, settingsText("No matching settings", "Aucun réglage trouvé",
+        "No se encontraron ajustes"), 23, white)
+      button(516, 392, 238, 46, "Clear", "settingClear")
+    elif (tab == 5 and not searching) or (searching and 40 in visibleSettings):
+      drawAudioPicker()
+    elif (tab == 3 and not searching) or (searching and 24 in visibleSettings):
+      label(61, 604, "Drop an image here or choose a file. Select Void for pure black.", 17, dim, regular, 882)
+      button(977, 574, 225, 46, "Choose image", "image")
+    elif not searching:
+      let help = case tab
+        of 0:
+          if settingsPage == 0: "Frame limit 0 is uncapped. Field of view affects both the camera and hit plane."
+          else: "The sample limit controls cursor data only. Replays always preserve hit and miss outcomes."
+        of 1: "Each ruleset has its own personal best. Match these settings before a duel."
+        of 2: "Approach rate and spawn distance together set how far ahead notes appear."
+        of 4:
+          if settingsPage == 0: "Select the cursor colour to type an RGB hex code. Press Enter to apply."
+          else: "Trail detail limits the number of samples. Smart trail filters stationary points."
+        else: ""
+      label(61, 604, help, 17, dim, regular, 1140)
+    if last > 0:
+      button(793, 647, 143, 45, "Previous", "settingPage:-1", false, settingsPage > 0)
+      rawCenter(942, 675, 105, $(settingsPage+1) & "  /  " & $(last+1), 17, mint)
+      button(1053, 647, 149, 45, "Next", "settingPage:1", false, settingsPage < last)
+  button(60, 647, 211, 45, "Back to library", "library")

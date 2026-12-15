@@ -1,7 +1,7 @@
 config_version=5
 [application]
 config/name="Sylphia"
-config/version="0.1.0"
+config/version="0.2.0"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Sylphia"
 run/main_scene="res://main.tscn"
@@ -11,7 +11,7 @@ config/icon="res://art/star.svg"
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
+window/stretch/aspect="expand"
 window/vsync/vsync_mode=1
 [audio]
 driver/output_latency=10

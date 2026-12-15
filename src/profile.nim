@@ -8,7 +8,7 @@ type
     passed*: bool
     grade*: string
   Profile* = object
-    name*, worldId*: string
+    name*, worldId*, audioOutput*: string
     rules*: Rules
     sensitivity*, approach*, parallax*, cursorScale*, noteScale*: float
     offset*, music*, effects*, world*, palette*, mesh*: int
@@ -16,6 +16,8 @@ type
     border*, vsync*, borderless*, cameraUnlocked*, disableIntro*: bool
     targetFps*, cameraMode*: int
     renderScale*, fov*: float
+    uiScale*: float
+    showFps*, discord*, tablet*: bool
     master*, menu*, practiceMs*: int
     hitSound*, missSound*, autoPreview*, online*, lockMouse*: bool
     spawnDistance*, fadeLength*, noteOpacity*, spinX*, spinY*, spinZ*: float
@@ -39,8 +41,8 @@ type
 func fresh*(name = "Player"): Profile =
   Profile(name: name, rules: defaultRules(), sensitivity: 0.5, approach: 40,
     parallax: 6.5, cursorScale: 0.83, noteScale: 1, music: 65, effects: 45, world: 3,
-    border: true, vsync: true, renderScale: 1, fov: 70, cameraMode: 1,
-    master: 100, menu: 50, hitSound: true, missSound: true, online: true, lockMouse: true,
+    border: true, vsync: true, renderScale: 1, fov: 70, cameraMode: 1, uiScale: 1, discord: true,
+    master: 100, menu: 40, autoPreview: true, hitSound: true, missSound: true, online: true, lockMouse: true,
     spawnDistance: 40, fadeLength: 0.5, noteOpacity: 1, pushback: true, hitAtCursor: true,
     trail: true, trailScale: true, trailOpacity: true, trailTime: 0.07, trailDetail: 10,
     smartTrail: true, trailAlpha: 0.8, trailSize: 1, showCursor: true, cursorColor: 0xFFFFFF,
@@ -55,7 +57,8 @@ func valid*(p: Profile): bool =
     p.mesh in 0..2 and not p.rules.legacyScoring and p.palette in 0..2 and
     p.cursorScale in 0.05..10.0 and p.noteScale in 0.05..10.0 and
     p.targetFps in 0..1000 and p.renderScale in 0.25..2.0 and p.fov in 30.0..150.0 and
-    p.cameraMode in 0..2 and p.master in 0..100 and p.menu in 0..100 and
+    p.uiScale in 0.75..1.35 and
+    p.cameraMode in 0..2 and p.audioOutput.len <= 1024 and p.master in 0..100 and p.menu in 0..100 and
     p.practiceMs in 0..86_400_000 and p.spawnDistance in 1.0..200.0 and
     p.fadeLength in 0.0..1.0 and p.noteOpacity in 0.0..1.0 and
     p.spinX in -3600.0..3600.0 and p.spinY in -3600.0..3600.0 and p.spinZ in -3600.0..3600.0 and

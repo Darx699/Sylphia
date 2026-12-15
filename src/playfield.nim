@@ -78,8 +78,11 @@ proc freeNotes() =
   reset instances
   reset backdrop
 
+proc cameraAngle():float = 360/PI*arctan(tan(pref.fov*PI/360)*viewH/720)
+include layout
+
 proc parallax(): float =
-  if pref.reduced or pref.absolute: return 0
+  if pref.reduced or pref.absolute or pref.tablet: return 0
   let drift = (max(abs(cx-1),abs(cy-1))-0.85).clamp(0,1)*pref.edgeDrift*0.03
   let amount = [0.0,0.025*pref.parallax,1.0][pref.cameraMode]+drift
   if pref.cameraUnlocked: amount else: min(amount,0.94)
@@ -120,7 +123,7 @@ proc updateNotes() =
   if live != inSong:
     inSong = live
     if live:
-      camera.call("set_perspective",pref.fov,0.05,220.0)
+      camera.call("set_perspective",cameraAngle(),0.05,220.0)
       tail.call("set", "width_curve", if pref.trailScale: taper else: default(Gd))
       tail.call("set", "gradient", if pref.trailOpacity: ramp else: default(Gd))
     let voidMode = live and pref.world == 3
@@ -182,7 +185,7 @@ proc playfield() =
   let g = if pref.reduced: 0.0 else: pref.gridParallax*0.01*unit
   let gx = x0-(cx-1)*g
   let gy = y0-(cy-1)*g
-  if pref.border: frame(gx-rim,gy-rim,2*rim,2*rim,gridTint.fade(0.22),1.25)
+  if pref.border: frame(gx-rim,gy-rim,2*rim,2*rim,gridTint.fade(0.44),1.4)
   if pref.grid:
     for s in [-rim/3,rim/3]:
       stroke(gx+s,gy-rim,gx+s,gy+rim,gridTint.fade(0.10))
@@ -217,11 +220,14 @@ proc playfield() =
     if not pref.reduced and (pref.faceVelocity or pref.cursorSpin != 0):
       let a = (if pref.faceVelocity: path.direction else: 0.0)+time*pref.cursorSpin*PI/180
       disc(nx+radius*cos(a)*0.63,ny+radius*sin(a)*0.63,radius*0.18,navy)
+  let scale = pref.uiScale
+  let top = 360-viewH/2
+  drawSpace(scale,640,top)
   let hp = clamp(game.energy/game.maxEnergy,0.0,1.0)
   let accent = if pref.rainbowHud: cycle(time*2) else: mint
   let dx = if pref.reduced: 0.0 else: (1-cx)*pref.uiParallax*0.36
-  let dy = if pref.reduced: 0.0 else: (1-cy)*pref.uiParallax*0.36
-  let inset = if pref.farHud: 0.0 else: 95.0
+  let dy = top+(if pref.reduced: 0.0 else: (1-cy)*pref.uiParallax*0.36)
+  let inset = 640-viewW/(2*scale)+(if pref.farHud: 0.0 else: 95.0)
   let left = 49+inset+dx
   let rightX = 914-inset+dx
   if pref.showLeft and not pref.simpleHud:
@@ -241,15 +247,17 @@ proc playfield() =
       rating(rightX+137,126+dy,28,game.stars)
       box(rightX+126,148+dy,190,2,white.fade(0.11))
       box(rightX+126,148+dy,190*game.starProgress,2,if game.stars == 7: yellow else: accent)
-  center(450,66,380, (if pref.trueCombo: $game.combo else: $game.level & "×"),42,white)
-  if pref.trueCombo and game.level > 1 and not pref.simpleHud: center(540,93,200,$game.level & "×",17,accent)
+  let comboY = top+min(106.0,110.0/scale)
+  center(450,comboY,380, (if pref.trueCombo: $game.combo else: $game.level & "×"),42,white)
+  if pref.trueCombo and game.level > 1 and not pref.simpleHud: center(540,comboY+23,200,$game.level & "×",17,accent)
   if pref.showHp:
-    box(503,680,274,3,white.fade(0.16))
-    box(503,680,274*hp,3,if hp <= 0.3: peach else: accent)
+    box(503,top+viewH/scale-40,274,3,white.fade(0.16))
+    box(503,top+viewH/scale-40,274*hp,3,if hp <= 0.3: peach else: accent)
   if isDuel:
-    rawLabel(49, 161, net.remoteName.short(18), 18, peach, heavy)
-    label(49, 194, points(net.remote.score) & "   ·   " & $net.remote.combo & "x", 22, white, heavy)
-    label(49, 220, (net.remote.accuracy*100).fmt(2) & "%", 17, dim)
+    rawLabel(left, 161+dy, net.remoteName.short(18), 18, peach, heavy)
+    label(left, 194+dy, points(net.remote.score) & "   ·   " & $net.remote.combo & "x", 22, white, heavy)
+    label(left, 220+dy, (net.remote.accuracy*100).fmt(2) & "%", 17, dim)
+  menuSpace()
   if isReplay: center(490, 643, 300, "R E P L A Y", 16, mint)
   elif practice: center(490, 643, 300, "Practice", 16, mint)
   if resumeIn > 0:
@@ -257,7 +265,7 @@ proc playfield() =
   elif game.skipTargetUs > game.timeUs and not isDuel and not isReplay:
     center(420, 654, 440, "Space    Skip break", 18, mint)
   if page == paused:
-    box(0, 0, 1280, 720, navy.fade(0.87))
+    wholeScreen(navy.fade(0.87))
     center(390, 217, 500, "Paused", 48, white)
     rawCenter(365, 258, 550, chart.song.title.short(48), 19, dim, regular)
     button(460, 302, 360, 61, "Resume", "resume", true)

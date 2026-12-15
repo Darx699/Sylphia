@@ -11,17 +11,27 @@ suite "Profiles and personal bests":
     check p.trailScale and p.trailOpacity and p.trailSize == 1
     check not p.showHit and not p.showMiss and p.uiParallax == 0
     check p.recordReplays and p.replayMode == 1 and p.replayLimit == 0
+    check p.uiScale == 1 and not p.showFps and p.discord and not p.tablet
 
   test "every expanded setting has a reachable value and persists":
-    check extraTabs.len == 9 and extraHints.len == extraTabs.len
-    check rows.len == 4+extraTabs.len
-    var seen: array[96,int]
+    check profileTab == 6 and settingsTabs[profileTab] == "Profiles"
+    check rows.len == profileTab and settingsPerPage == 10
+    check 22 in rows[4] and settingsTabs[4] == "Cursor"
+    check 23 in rows[2] and settingsTabs[2] == "Notes"
+    var seen: array[100,int]
     for tab in rows:
-      for id in tab:
-        if id >= 0: inc seen[id]
+      for page in 0 .. ((tab.len-1) div settingsPerPage):
+        let start = page * settingsPerPage
+        visibleSettings = tab[start ..< min(tab.len, start+settingsPerPage)]
+        for i, id in visibleSettings:
+          inc seen[id]
+          let pos = settingPosition(i)
+          check hoveredSetting(pos.x+20, pos.y+25) == id
+          check pos.x+settingWidth <= 1280 and pos.y+settingHeight < 574
+    check hoveredSetting(0,0) == -1
     for count in seen: check count == 1
     pref = fresh()
-    for id in 31..95:
+    for id in 31..99:
       check extraName(id).len > 0
       let before = extraValue(id)
       check before.len > 0
@@ -31,7 +41,7 @@ suite "Profiles and personal bests":
         check adjustExtra(id, -1)
       check extraValue(id) != before
       check pref.valid
-    check not adjustExtra(96, 1)
+    check not adjustExtra(100, 1)
     let dir = createTempDir("profile-", "", getAppDir())
     defer: removeDir(dir)
     let path = dir/"save.json"
@@ -40,7 +50,7 @@ suite "Profiles and personal bests":
     check loadData(path) == data
 
   test "repeated row changes stay within range and values outside bounds are rejected":
-    for id in 31..95:
+    for id in 31..99:
       pref = fresh()
       for step in [1, -1]:
         for i in 0..300:
@@ -57,6 +67,8 @@ suite "Profiles and personal bests":
     invalid(targetFps, -1)
     invalid(practiceMs, 86_400_001)
     invalid(renderScale, NaN)
+    invalid(uiScale, 0.74)
+    invalid(uiScale, 1.36)
     invalid(absoluteScale, Inf)
     invalid(spinY, -3601)
     invalid(cursorColor, 0x1000000)
@@ -72,7 +84,8 @@ suite "Profiles and personal bests":
     data.writeData(path)
     let old = parseFile(path)
     for p in old["profiles"].items:
-      for key in ["smartTrail", "border", "trailTime", "showHit", "language", "replayMode"]:
+      for key in ["smartTrail", "border", "trailTime", "showHit", "language", "replayMode",
+                  "uiScale", "showFps", "discord", "tablet"]:
         p.delete(key)
     old["profiles"][0]["trail"] = %false
     old["profiles"][1].delete("trail")
@@ -84,6 +97,7 @@ suite "Profiles and personal bests":
     for p in upgraded.profiles:
       check p.smartTrail and p.border and p.trailTime == 0.07 and not p.showHit
       check p.replayMode == 1
+      check p.uiScale == 1 and not p.showFps and p.discord and not p.tablet
 
   test "rules and revisions isolated, best cannot regress":
     var p=fresh()

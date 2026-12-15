@@ -171,7 +171,14 @@ proc parseSspm*(data: string, withAudio = true): Chart =
       let fields = bounded(2, 4096)
       for i in 0..<fields:
         require name() != "", "Missing SSPM custom field name"
-        skipValue(u8())
+        let tag = u8()
+        if tag notin 1..12:
+          # Legacy SS+ writers sometimes emit a private tag here. The optional
+          # metadata section has already been range- and overlap-checked.
+          # Never interpret those bytes as events or loosen event validation.
+          inc warnings
+          break
+        skipValue(tag)
       if pos != limit: inc warnings
 
     selectSection(definitions)

@@ -1,24 +1,17 @@
 ## Advanced rows use the same zero-based IDs and +/- actions as the main settings.
 ## Included by client.nim after pref and before controls.
 const
-  extraTabs = ["Display", "Audio", "Notes", "Effects", "Cursor", "HUD", "Layout", "Replay", "Input"]
-  extraHints = [
-    "Frame limit 0 is uncapped. Field of view affects both the camera and hit plane.",
-    "Positive offset delays notes relative to audio. Relative mouse mode uses raw motion.",
-    "Approach rate and spawn distance together set how far ahead notes appear.",
-    "Guide follow moves the approach outline with each incoming note.",
-    "Trail detail limits the number of samples. Smart trail filters stationary points.",
-    "Left and right panels control groups of information. Individual switches hide specific items.",
-    "Left and right panels control groups of information. Individual switches hide specific items.",
-    "The sample limit controls cursor data only. Replays always preserve hit and miss outcomes.",
-    "Select the cursor colour to type an RGB hex code. Press Enter to apply."]
+  settingsTabs = ["General", "Gameplay", "Notes", "Visuals", "Cursor", "Audio", "Profiles"]
+  profileTab = settingsTabs.high
+  settingsPerPage = 10
   # IDs stay stable for saved controls and keyboard shortcuts.
   rows = [
-    [3,4,5,6,7,95,45,46], [8,9,10,11,12,13,14,15], [16,17,18,19,20,21,22,23],
-    [24,25,26,27,28,29,30,31], [32,33,34,35,36,37,38,39], [40,0,1,41,2,42,43,44],
-    [48,49,50,51,52,53,54,55], [56,57,58,59,60,93,94,-1], [64,65,66,67,68,69,91,92],
-    [72,73,74,75,76,77,78,79], [80,81,82,83,61,62,63,-1], [88,89,90,-1,-1,-1,-1,-1],
-    [47,84,85,86,87,70,71,-1]]
+    @[95,96,5,35,6, 32,33,34,97,98, 45,39,88,89,90],
+    @[8,9,10,11,46, 12,13,14,7,20, 15,16,17,18,19, 36,37,38,29,63],
+    @[23,48,49,21,30, 25,50,54,55,56, 28,57,51,52,53, 58,60,93,59,94],
+    @[24,26,31,82,61, 62,80,81,83,79, 72,73,74,77,78, 75,76],
+    @[22,69,85,86,27, 3,4,99,47,84, 66,67,68,64,65, 91,92,70,71,87],
+    @[40,0,1,2, 41,44,42,43]]
   extraNames = [
     ["VSync", "Frame limit", "Render scale", "Borderless", "Field of view", "Camera mode", "Unlock camera", "Skip intro"],
     ["Master volume", "Preview volume", "Hit sound", "Miss sound", "Auto preview", "Online access", "Practice start", "Lock mouse"],
@@ -32,10 +25,29 @@ const
   cursorLabels = ["White", "Mint", "Sky", "Iris", "Pink", "Red", "Amber", "Lime"]
   frameCaps = [0, 30, 60, 75, 90, 120, 144, 165, 180, 200, 240, 300, 360, 480, 500, 720, 1000]
   effectLabels = ["Ring", "Burst", "Square"]
+  settingLeft = 60.0
+  settingTop = 237.0
+  settingStride = 578.0
+  settingWidth = 564.0
+  settingHeight = 58.0
+  settingStep = 67.0
+
+var visibleSettings: seq[int]
+
+proc settingPosition(i: int): tuple[x, y: float] =
+  let perColumn = (visibleSettings.len + 1) div 2
+  (settingLeft + float(i div perColumn)*settingStride, settingTop + float(i mod perColumn)*settingStep)
+
+proc hoveredSetting(x, y: float): int =
+  for i, id in visibleSettings:
+    let p = settingPosition(i)
+    if x in p.x..p.x+settingWidth and y in p.y..p.y+settingHeight: return id
+  -1
 
 func extraName(id: int): string =
   if id == 31: return "Show border"
   if id in 32 .. 95: return extraNames[id div 8 - 4][id mod 8]
+  if id in 96 .. 99: return ["UI scale", "Show FPS", "Discord presence", "Tablet mode"][id - 96]
 
 proc extraValue(id: int): string =
   template onOff(b: bool): string = (if b: "On" else: "Off")
@@ -111,6 +123,10 @@ proc extraValue(id: int): string =
   of 93: effectLabels[pref.hitEffect]
   of 94: effectLabels[pref.missEffect]
   of 95: ["English", "Français", "Español"][pref.language]
+  of 96: percent(pref.uiScale)
+  of 97: onOff(pref.showFps)
+  of 98: onOff(pref.discord)
+  of 99: onOff(pref.tablet)
   else: ""
 
 proc adjustExtra(id, step: int): bool =
@@ -198,5 +214,9 @@ proc adjustExtra(id, step: int): bool =
   of 93: rotate(pref.hitEffect, 3)
   of 94: rotate(pref.missEffect, 3)
   of 95: rotate(pref.language, 3)
+  of 96: change(pref.uiScale, 0.05, 0.75, 1.35)
+  of 97: flip(pref.showFps)
+  of 98: flip(pref.discord)
+  of 99: flip(pref.tablet)
   else: return false
   true

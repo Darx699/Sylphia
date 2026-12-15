@@ -10,8 +10,29 @@ const
         "Cursor size", "Approach rate"],
     ["World", "Palette", "Show grid", "Cursor trail", "Approach guides", "Parallax", "Note mesh", ""]]
 var
-  escTime: float
-  escDown: bool
+  held: string
+  heldSince: float
+  pointerHold: bool
+proc holdDuration():float = (if held=="retry":0.55 else:0.85)
+proc beginHold(cmd:string,mouse=false) =
+  if held.len>0 or (cmd=="retry" and isDuel): return
+  held=cmd
+  heldSince=time
+  pointerHold=mouse
+proc releaseHold(cmd:string) =
+  if cmd != held: return
+  held=""
+  if cmd=="leave" and page==playing and not pointerHold and not isDuel and (not pref.noPause or isReplay):
+    pauseGame()
+proc tickHold(n:Gd) =
+  if held.len==0: return
+  if page notin {playing,paused} or (not headless and "--verify" notin args and not n.call("get_window").call("has_focus").boolean):
+    held=""
+  elif time-heldSince >= holdDuration():
+    let cmd=held
+    held=""
+    if cmd=="retry": launch(isReplay)
+    else: leavePlay()
 
 proc optionName(id: int): string =
   if id >= 31: extraName(id) else: optionNames[id div 8][id mod 8]
@@ -113,7 +134,9 @@ proc adjust(id, step: int) =
     if not pref.online:
       if connected: disconnect()
       cancelCatalog()
-    if id in [32,33,34,35,40,95]: setMode()
+    if id in [32,33,34,35,40,95,96]: setMode()
+    if id == 40: setGain(if previewing: pref.menu else: pref.music)
+  if id == 41 and previewing: setGain(pref.menu)
   dirty()
   tellPeer()
 proc applyProfile(i: int) =
@@ -126,11 +149,15 @@ proc applyProfile(i: int) =
   setMode()
   persist()
 proc dropped(paths: seq[string]) =
-  if page == configPage and tab == 3 and paths.len == 1:
+  if page == configPage and (tab == 3 or 24 in visibleSettings) and paths.len == 1:
     importBackdrop(paths[0])
     dirty()
     return
-  if page notin {libraryPage, tapesPage} or connected or loading != idleLoad: return
+  if page notin {libraryPage, tapesPage, importPage} or connected or loading notin {idleLoad,previewLoad} or copying: return
+  if loading == previewLoad: cancelPending()
+  if paths.len == 1 and dirExists(paths[0]) and not fileExists(paths[0]/"meta.json"):
+    openImport(paths[0])
+    return
   endPreview()
   try:
     var audio, source: string
@@ -149,7 +176,11 @@ proc dropped(paths: seq[string]) =
 
 proc action(cmd: string) =
   if cmd == "": return
+  if copying:
+    if cmd in ["stopCopy","back"]: cancelCopy()
+    return
   if popover != "" and cmd notin ["sort", "filter", "favOnly"]: popover = ""
+  if loading == previewLoad: cancelPending()
   if loading != idleLoad:
     if cmd in ["back", "cancelLoad"]: cancelPending()
     return
@@ -163,6 +194,27 @@ proc action(cmd: string) =
       report("Online play is disabled in Settings.")
       return
     case pair[0]
+    of "import": openImport()
+    of "link":
+      toggleLink(userDir,collections[i])
+      findSources()
+      clearFilters()
+      scan()
+    of "copySongs": copySource(i)
+    of "findSources": findSources()
+    of "sources": sourceStart = clamp(sourceStart+i,0,max(0,collections.len-3))
+    of "audioDevice":
+      let devices = outputDevices()
+      let index = max(0,devices.find(activeDevice()))
+      pref.audioOutput = devices[(index+i+devices.len) mod devices.len]
+      chooseOutput(pref.audioOutput)
+      outputName = activeDevice()
+      dirty()
+      fx(0,pref.effects)
+    of "soundCheck":
+      if previewing: endPreview()
+      elif pref.master == 0 or pref.menu == 0: report("Raise master and preview volume to hear this test.")
+      elif builtins.len > 0: request(builtins[0],previewLoad)
     of "image":
       pickBackdrop()
       dirty()
@@ -183,7 +235,7 @@ proc action(cmd: string) =
     of "catpage": entryStart = clamp(entryStart+i, 0, max(0, entries.len-6))
     of "userdir": singleton("OS").call("shell_open", userDir)
     of "profile":
-      tab = 4+extraTabs.len
+      tab = profileTab
       changePage(configPage)
     of "tapes":
       refreshTapes()
@@ -191,13 +243,25 @@ proc action(cmd: string) =
     of "tint":
       tintEntry = ""
       edit = tintField
-    of "tab": tab = i
+    of "settingSearch": edit = settingField
+    of "settingClear":
+      settingsQuery = ""
+      settingsPage = 0
+    of "settingPage": settingsPage = max(0,settingsPage+i)
+    of "tab":
+      settingsQuery = ""
+      settingsPage = 0
+      endPreview()
+      tab = i
     of "option": adjust(abs(i)-1, if i < 0: -1 else: 1)
     of "setprofile":
       if not connected: applyProfile((data.selected+1) mod data.profiles.len)
     of "addprofile":
       if not connected and nameEntry.strip.len > 0 and data.profiles.len < 16:
-        data.profiles.add fresh(nameEntry.strip)
+        var copy = pref
+        copy.name = nameEntry.strip
+        copy.bests = initTable[string,Best]()
+        data.profiles.add copy
         applyProfile(data.profiles.high)
     of "delete":
       if data.profiles.len > 1 and not connected:
@@ -211,14 +275,33 @@ proc action(cmd: string) =
         applyProfile(data.profiles.high)
         report("Imported settings as a new profile")
     of "name": edit = nameField
-    of "options", "filters": popover = cmd
+    of "options", "filters","mods":
+      popover = cmd
+      focus = -1
+    of "mod":
+      adjust(abs(i),if i<0: -1 else: 1)
+      popover="mods"
+    of "resetMods":
+      let defaults=defaultRules()
+      let old=pref.rules
+      pref.rules=defaults
+      pref.rules.hitbox=old.hitbox
+      pref.rules.windowUs=old.windowUs
+      pref.rules.scaleWindow=old.scaleWindow
+      pref.rules.legacyHealth=old.legacyHealth
+      pref.noPause=false
+      dirty()
+      tellPeer()
+      popover="mods"
     of "dismiss": popover = ""
     of "help": showHelp = not showHelp
     of "search": edit = searchField
     of "clear": clearFilters()
-    of "sort":
-      sortBy = (sortBy+1) mod 5
+    of "sort","favFirst":
+      if cmd=="favFirst": sortBy = (if sortBy==5: 0 else: 5)
+      else: sortBy = (sortBy+1) mod 6
       filter()
+      if matchesIdx.len>0: choose(matchesIdx[0])
     of "filter":
       filterDiff = if filterDiff >= 4: -1 else: filterDiff+1
       filter()
@@ -294,12 +377,17 @@ proc action(cmd: string) =
 proc fieldText(): var string =
   case edit
   of searchField: return query
+  of settingField: return settingsQuery
   of ipField: return address
   of tintField: return tintEntry
   else: return nameEntry
 proc key(code, unicode: int, shift, ctrl: bool) =
-  if loading != idleLoad:
+  if loading notin {idleLoad,previewLoad}:
     if code == escKey: cancelPending()
+    return
+  if ctrl and code == 79 and page notin {playing,paused,results}:
+    if page==configPage: action("back")
+    else: action("config")
     return
   if code == 4194342:
     adjust(5, 1)
@@ -325,13 +413,12 @@ proc key(code, unicode: int, shift, ctrl: bool) =
     elif unicode >= 32 and unicode < 0x110000 and fieldText().runeLen < (if edit == nameField: 16 else: 48):
       fieldText().add Rune(unicode).toUTF8
     if page == libraryPage: filter()
+    if page == configPage and edit == settingField: settingsPage=0
     return
   if page == playing:
     if code == escKey:
-      escDown = true
-      escTime = time
-      pauseGame()
-    elif code == 82 and not isDuel: action("retry")
+      beginHold("leave")
+    elif code == 82 and not isDuel: beginHold("retry")
     elif code == 32 and not isReplay and not isDuel and game.skipTargetUs > game.timeUs:
       seekMusic(game.skipTargetUs, pref.offset)
     return
@@ -340,7 +427,6 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       popover = ""
       return
     if page == paused:
-      escDown = false
       resume()
     else: action("back")
     return
@@ -366,12 +452,15 @@ proc key(code, unicode: int, shift, ctrl: bool) =
     of 82: action("random")
     of 47: action("search")
     of 72: action("help")
+    of 73: action("import")
+    of 77: action("mods")
     else: discard
   elif page in {paused, results}:
-    if code == 82: action("retry")
+    if code == 82:
+      if page == paused: beginHold("retry")
+      else: action("retry")
     elif code in [enterKey, 32]:
       if page == paused:
-        escDown = false
         resume()
       elif isDuel: action("rematch")
       elif queued and queue.len > 0: action("next")
@@ -386,25 +475,36 @@ proc input(n, e: Gd) =
       if edit != inactive or not e.call("is_echo").boolean:
         key(code, e.call("get_unicode").integer, e.call("is_shift_pressed").boolean, e.call(
             "is_ctrl_pressed").boolean)
-    elif code == escKey: escDown = false
+    elif not pointerHold:
+      if code==escKey: releaseHold("leave")
+      elif code==82: releaseHold("retry")
   elif kind == "InputEventJoypadButton" and e.call("is_pressed").boolean:
     let i = e.call("get_button_index").integer
     case i
     of 0: key(enterKey, 0, false, false)
-    of 1, 6: key(escKey, 0, false, false)
+    of 1, 6:
+      if page == playing: pauseGame()
+      else: key(escKey, 0, false, false)
     of 11, 12: key(if page == libraryPage: (if i == 11: 4194320 else: 4194322) else: 4194306, 0, i == 11, false)
     else: discard
   elif kind in ["InputEventMouseMotion", "InputEventMouseButton", "InputEventScreenTouch",
       "InputEventScreenDrag"]:
     let p = e.call("get_position").point
-    pointerX = p.x
-    pointerY = p.y
+    let scale = if page==playing: 1.0 else: menuScale
+    pointerX = 640+(p.x.float-viewW/2)/scale
+    pointerY = 360+(p.y.float-viewH/2)/scale
+    if pointerHold and kind in ["InputEventMouseButton","InputEventScreenTouch"] and not e.call("is_pressed").boolean:
+      held = ""
+      pointerHold = false
     keyboardNav = false
     if page == playing:
       if isReplay: return
-      if pref.absolute or kind.startsWith("InputEventScreen"):
+      if pref.tablet:
+        cx = 1+(pointerX-640)*3*pref.absoluteScale/viewW
+        cy = 1+(pointerY-360)*3*pref.absoluteScale/viewH*(if pref.invertMouse: -1 else: 1)
+      elif pref.absolute or kind.startsWith("InputEventScreen"):
         cx = 1+(pointerX-640)*pref.absoluteScale/fieldUnit()
-        cy = 1+(pointerY-360)*pref.absoluteScale/fieldUnit()
+        cy = 1+(pointerY-360)*pref.absoluteScale/fieldUnit()*(if pref.invertMouse: -1 else: 1)
       elif kind == "InputEventMouseMotion" and time-captureAt > 0.035:
         let delta = e.call("get_screen_relative").point
         cx+=delta.x*0.018*pref.sensitivity
@@ -417,17 +517,14 @@ proc input(n, e: Gd) =
         let step = if buttonId == 4: -1 else: 1
         if page == libraryPage and not showHelp and popover == "": navigate(step)
         if page == tapesPage: action("page:" & $step)
-        if page == configPage and tab < 4+extraTabs.len and not showHelp:
-          for j in 0..7:
-            let x = 60.0+float(j div 4)*566
-            let y = 292.0+float(j mod 4)*78
-            if pointerX in x..x+544 and pointerY in y..y+65:
-              let id = rows[tab][j]
-              if id >= 0 and (id == 46 or optionValue(id) notin ["On","Off"]): adjust(id,-step)
-              break
+        if page == configPage and not showHelp:
+          let id = hoveredSetting(pointerX,pointerY)
+          if id>=0 and (id==46 or optionValue(id) notin ["On","Off"]): adjust(id,-step)
+          else: settingsPage = max(0,settingsPage+step)
       elif buttonId == 1:
         edit = inactive
         for i in countdown(targets.high, 0):
           if targets[i].contains(pointerX, pointerY):
-            action(targets[i].action)
+            if page==paused and targets[i].action in ["leave","retry"]: beginHold(targets[i].action,true)
+            else: action(targets[i].action)
             break

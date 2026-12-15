@@ -64,13 +64,13 @@ proc cached(source: Song, entry: JsonNode): Song =
   if entry.hasKey("musicSize"):
     result.musicOffset = entry{"musicOffset"}.getInt()
     result.musicSize = entry{"musicSize"}.getInt()
-    require source.chartKind() == ".sspm" and result.musicOffset in 8..MaxMedia and
+    require source.chartKind() in [".sspm", ".phxm"] and result.musicOffset in 8..MaxMedia and
       result.musicSize in 4..MaxMedia-result.musicOffset, "Invalid embedded music range"
   if entry.hasKey("cover"):
     result.coverHash = entry{"cover"}.getStr()
     result.coverOffset = entry{"coverOffset"}.getInt()
     result.coverSize = entry{"coverSize"}.getInt()
-    require source.chartKind() == ".sspm" and result.hasCover and
+    require source.chartKind() in [".sspm", ".phxm"] and result.hasCover and
       result.coverSize <= MaxMedia-result.coverOffset, "Invalid cover cache entry"
   result.durationUs = entry{"duration"}.getBiggestInt()
   result.noteCount = entry{"notes"}.getInt()
@@ -97,7 +97,7 @@ proc indexSong(scan: var Scan, source: Song): Song =
     require candidate.audioPath != "", "Missing TXT companion audio"
   if scan.importing:
     require scan.attempted <= 1024, "Too many charts in package"
-    if candidate.chartKind() == ".sspm" and candidate.audioPath == "":
+    if candidate.chartKind() in [".sspm", ".phxm"] and candidate.audioPath == "":
       # Account for the fallback companion even if this file turns out
       # to have its own embedded soundtrack.
       let sibling = audioFile(candidate.path)
@@ -166,7 +166,7 @@ proc registry(scan: var Scan, path: string) =
         require source.raw != "" and source.audioPath != "", "Missing inline TXT or audio"
       else:
         source.path = packageFile(folder, fields[7], kind == 1)
-        require filenameExt(source.path) in [".sspm", ".txt"], "Invalid SSPMR chart type"
+        require filenameExt(source.path) in [".sspm", ".txt", ".phxm"], "Invalid SSPMR chart type"
       let resolved = scan.indexSong(source)
       scan.register(resolved)
     except CatchableError as err: scan.problem(path, err.msg)
@@ -239,7 +239,7 @@ proc collect(scan: var Scan, folder: string, files: var seq[string], depth = 0) 
       case kind
       of pcDir: scan.collect(path, files, depth+1)
       of pcFile:
-        if path.filenameExt() in [".sspmr", ".txt", ".sspm"] or
+        if path.filenameExt() in [".sspmr", ".txt", ".sspm", ".phxm"] or
             path.extractFilename().toLowerAscii() == "meta.json":
           files.add path
       else: discard
@@ -266,11 +266,13 @@ proc scanLibrary*(roots: openArray[string], cachePath = "",
     elif fileExists(path): files.add path
     else: continue
     files.sort()
-    for packages in [true, false]:
+    # Prefer the source SSPM when Rhythia also cached a converted PHXM.
+    for pass in 0..2:
       for file in files:
         if scan.stopped or scan.attempted >= MaxFiles: break
         let ext = file.filenameExt()
-        if packages != (ext in [".sspmr", ".json"]): continue
+        let priority = if ext in [".sspmr", ".json"]: 0 elif ext == ".phxm": 2 else: 1
+        if pass != priority: continue
         let key = keyPath(file)
         if key in scan.claimed or scan.seenPaths.containsOrIncl(key): continue
         try:
@@ -278,8 +280,9 @@ proc scanLibrary*(roots: openArray[string], cachePath = "",
           of ".sspmr": scan.registry(file)
           of ".json":
             if file.extractFilename().toLowerAscii() == "meta.json": scan.vulnusFolder(file)
-          of ".sspm", ".txt":
+          of ".sspm", ".txt", ".phxm":
             let song = scan.indexSong(Song(path: file))
+            if ext == ".phxm" and song.id in scan.known: continue
             scan.register(song)
           else: discard
         except CatchableError as err: scan.problem(file, err.msg)
@@ -301,7 +304,7 @@ proc importSources*(path: string, audioPath = ""): seq[Song] =
   ## tolerant so one broken chart cannot hide healthy library entries.
   var scan = Scan(importing: true)
   let ext = path.filenameExt()
-  require audioPath == "" or ext in [".txt", ".sspm"], "Unexpected audio override"
+  require audioPath == "" or ext in [".txt", ".sspm", ".phxm"], "Unexpected audio override"
   case ext
   of ".sspmr", ".json":
     let size = getFileSize(path)
@@ -311,11 +314,11 @@ proc importSources*(path: string, audioPath = ""): seq[Song] =
     else:
       require path.extractFilename().toLowerAscii() == "meta.json", "Select Vulnus meta.json"
       scan.vulnusFolder(path)
-  of ".txt", ".sspm":
+  of ".txt", ".sspm", ".phxm":
     var song = scan.indexSong(Song(path: path, audioPath: audioPath))
     if ext == ".txt": song.title = metadata(splitFile(path).name)
     scan.register(song)
-  else: raise newException(ValueError, "Choose an SSPM, TXT, SSPMR or Vulnus folder")
+  else: raise newException(ValueError, "Choose an SSPM, PHXM, TXT, SSPMR or Vulnus folder")
   require scan.library.songs.len > 0, "Empty package"
   result = move(scan.library.songs)
 

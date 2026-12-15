@@ -8,7 +8,9 @@ proc icon(name: string, x, y: float, size = 22.0, c = white) =
   picture(icons[name], x-size/2, y-size/2, size, size, c)
 proc rating(x, y, spacing: float, count: int) =
   for i in 0..6:
-    let shade = if count == 7: yellow elif i < count: mint else: white.fade(0.18)
+    let shade = if pref.rainbowHud:
+                   cycle(time*2+i.float*0.87).fade(if i < count: 1.0 else: 0.32)
+                 elif count == 7: yellow elif i < count: mint else: white.fade(0.18)
     icon("rating", x+i.float*spacing, y, spacing*0.81, shade)
 proc iconKey(x, y: float, name, cmd, hint: string, filled = false, active = false, size = 44.0) =
   let over = hot(x-size/2, y-size/2, size, size, cmd)
@@ -108,29 +110,37 @@ proc libraryScreen() =
       icon("play", 860, y, 20, navy)
       label(882, y+7, "Play", 20, navy, heavy)
     if not connected: iconKey(1034, y, "queue", "queue", "Add to queue   Q", true, false, 54)
-    iconKey(1102, y, "filters", "rules", "Play settings", true, false, 54)
+    let activeMods = pref.rules != defaultRules() or pref.noPause
+    let overMods = hot(1075,y-27,78,54,"mods")
+    glass(1075,y-27,78,54,if activeMods: mint.fade(0.18) elif overMods: white.fade(0.18) else: white.fade(0.08),26,14)
+    center(1075,y+6,78,"Mods",16,if activeMods: mint else: white)
     if pb.hits+pb.misses > 0:
       center(x, 664, 624, (if pb.passed: "Best" else: "Best attempt") & "    " & points(pb.score) &
           "    ·    " & pb.grade, 15, dim, regular)
 
 proc drawPopover() =
+  if popover=="mods":
+    modsPopup()
+    return
   targets.setLen(0)
   discard hot(0, 0, 1280, 720, "dismiss")
   let filters = popover == "filters"
   let x = 284.0
   let top = if matchesIdx.len <= 3: 162.5 else: 119.5
   let y = top+(if filters: 124.0 else: 69.0)
-  let count = 4
+  let count = 5
   glass(x, y, 218, 24+44*count.float, rgb(0x171d2c, 0.985), 20, 19)
   for i in 0..<count:
-    let cmd = if filters: ["sort", "filter", "favOnly", "clear"][i] else: ["folder", "refresh", "catalog",
+    let cmd = if filters: ["favFirst", "sort", "filter", "favOnly", "clear"][i] else: ["import", "folder", "refresh", "catalog",
         "help"][i]
     let title = case cmd
+      of "import": "Import songs"
       of "folder": "Open maps folder"
       of "refresh": (if scanning: "Scanning…" else: "Refresh library")
       of "catalog": "Discover songs"
       of "help": "How to play"
-      of "sort": "Sort   ·   " & ["Default", "Title", "Level", "Mapper", "Length"][sortBy]
+      of "favFirst": (if sortBy == 5: "Favourites first   ✓" else: "Favourites first")
+      of "sort": (if sortBy==5: tr("Sort") & "   ·   " & tr("Favourites first") else: "Sort   ·   " & ["Default", "Title", "Level", "Mapper", "Length"][sortBy])
       of "filter": (if filterDiff < 0: "All levels" else: "Level   ·   " & diffName(Song(
           difficulty: filterDiff)))
       of "favOnly": (if onlyFav: "Liked only   ·   On" else: "Liked only   ·   Off")

@@ -90,6 +90,10 @@ proc v*(x: string): Gd =
 proc v*(x: Vec): Gd = wrap(5, addr x)
 proc v*(x: Ink): Gd = wrap(20, addr x)
 proc vec*(x, y: float64): Vec = Vec(x: x.float32, y: y.float32)
+proc rectSize*(a:Gd): Vec =
+  var r: array[2,Vec]
+  toType[7](addr r, addr a)
+  r[1]
 proc rect*(x, y, w, h: float64): Gd =
   var r = [vec(x, y), vec(w, h)]
   wrap(7, addr r)
