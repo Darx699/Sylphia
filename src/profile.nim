@@ -1,0 +1,137 @@
+## Persistent state separated from chart loading and the renderer.
+import std/[json, jsonutils, os, tables]
+import rhythm
+
+type
+  Best* = object
+    score*, hits*, misses*, pauses*, combo*: int
+    passed*: bool
+    grade*: string
+  Profile* = object
+    name*, worldId*: string
+    rules*: Rules
+    sensitivity*, approach*, parallax*, cursorScale*, noteScale*: float
+    offset*, music*, effects*, world*, palette*, mesh*: int
+    trail*, guides*, grid*, reduced*, absolute*, fullscreen*, autoRetry*, noPause*: bool
+    border*, vsync*, borderless*, cameraUnlocked*, disableIntro*: bool
+    targetFps*, cameraMode*: int
+    renderScale*, fov*: float
+    master*, menu*, practiceMs*: int
+    hitSound*, missSound*, autoPreview*, online*, lockMouse*: bool
+    spawnDistance*, fadeLength*, noteOpacity*, spinX*, spinY*, spinZ*: float
+    pushback*, spawnEffect*, halfGhost*, followGuides*: bool
+    showHit*, showMiss*, hitAtCursor*: bool
+    gridParallax*, uiParallax*, edgeDrift*: float
+    trailScale*, trailOpacity*, smartTrail*, showCursor*, faceVelocity*: bool
+    trailTime*, cursorSpin*, trailAlpha*, trailSize*: float
+    trailDetail*, cursorColor*, cursorMode*: int
+    trueCombo*, showHp*, showTimer*, showLeft*, showRight*, showAccuracy*, showGrade*, showConfig*: bool
+    simpleHud*, farHud*, rainbowGrid*, rainbowHud*, invertMouse*: bool
+    absoluteScale*: float
+    recordReplays*: bool
+    replayMode*, replayLimit*, hitEffect*, missEffect*, language*: int
+    favorites*: seq[string]
+    bests*: Table[string, Best]
+  SaveData* = object
+    version*, selected*: int
+    profiles*: seq[Profile]
+
+func fresh*(name = "Player"): Profile =
+  Profile(name: name, rules: defaultRules(), sensitivity: 0.5, approach: 40,
+    parallax: 6.5, cursorScale: 0.83, noteScale: 1, music: 65, effects: 45, world: 3,
+    border: true, vsync: true, renderScale: 1, fov: 70, cameraMode: 1,
+    master: 100, menu: 50, hitSound: true, missSound: true, online: true, lockMouse: true,
+    spawnDistance: 40, fadeLength: 0.5, noteOpacity: 1, pushback: true, hitAtCursor: true,
+    trail: true, trailScale: true, trailOpacity: true, trailTime: 0.07, trailDetail: 10,
+    smartTrail: true, trailAlpha: 0.8, trailSize: 1, showCursor: true, cursorColor: 0xFFFFFF,
+    trueCombo: true, showHp: true, showTimer: true, showLeft: true, showRight: true,
+    showAccuracy: true, showGrade: true, showConfig: true, farHud: true, absoluteScale: 1,
+    recordReplays: true, replayMode: 1)
+
+func valid*(p: Profile): bool =
+  p.name.len in 1..64 and p.rules.valid and p.sensitivity in 0.01..10.0 and
+    p.approach in 0.05..120.0 and p.parallax in 0.0..50.0 and p.music in 0..100 and
+    p.effects in 0..100 and p.offset in -2000..2000 and p.world in 0..259 and
+    p.mesh in 0..2 and not p.rules.legacyScoring and p.palette in 0..2 and
+    p.cursorScale in 0.05..10.0 and p.noteScale in 0.05..10.0 and
+    p.targetFps in 0..1000 and p.renderScale in 0.25..2.0 and p.fov in 30.0..150.0 and
+    p.cameraMode in 0..2 and p.master in 0..100 and p.menu in 0..100 and
+    p.practiceMs in 0..86_400_000 and p.spawnDistance in 1.0..200.0 and
+    p.fadeLength in 0.0..1.0 and p.noteOpacity in 0.0..1.0 and
+    p.spinX in -3600.0..3600.0 and p.spinY in -3600.0..3600.0 and p.spinZ in -3600.0..3600.0 and
+    p.gridParallax in 0.0..50.0 and p.uiParallax in 0.0..50.0 and p.edgeDrift in 0.0..10.0 and
+    p.trailTime in 0.0..10.0 and p.trailDetail in 1..256 and p.cursorSpin in -3600.0..3600.0 and
+    p.absoluteScale in 0.05..10.0 and p.cursorColor in 0..0xFFFFFF and p.cursorMode in 0..3 and
+    p.replayMode in 0..2 and p.replayLimit in 0..100_000 and p.trailAlpha in 0.0..1.0 and
+    p.trailSize in 0.05..3.0 and p.hitEffect in 0..2 and p.missEffect in 0..2 and p.language in 0..2
+
+proc readProfiles(path: string): SaveData =
+  let root = parseFile(path)
+  if root.kind != JObject or not root.hasKey("profiles") or root["profiles"].kind != JArray:
+    raise newException(ValueError, "Invalid profile list")
+  let defaults = fresh().toJson
+  for p in root["profiles"].items:
+    if p.kind != JObject or not p.hasKey("rules") or p["rules"].kind != JObject:
+      raise newException(ValueError, "Invalid profile rules")
+    if not p.hasKey("mesh"):
+      p["mesh"] = %0
+      p["world"] = %3
+      p["grid"] = %false
+      p["guides"] = %false
+    # Keep every explicit choice, including an opt-out from the new trail.
+    for key, value in defaults:
+      if not p.hasKey(key): p[key] = value
+    if not p["rules"].hasKey("legacyScoring"):
+      p["rules"]["legacyScoring"] = %false
+  root.jsonTo(SaveData)
+
+proc loadData*(path: string): SaveData =
+  for source in [path, path & ".bak"]:
+    try:
+      if not fileExists(source) or getFileSize(source) > 32*1024*1024: continue
+      let data = readProfiles(source)
+      if data.version != 1 or data.selected notin 0..<data.profiles.len: continue
+      var ok = true
+      for p in data.profiles:
+        if not p.valid: ok = false
+      if ok: return data
+    except CatchableError: discard
+  SaveData(version: 1, profiles: @[fresh()])
+
+proc writeData*(data: SaveData, path: string) =
+  if data.version != 1 or data.selected notin 0..<data.profiles.len:
+    raise newException(ValueError, "Invalid profile selection")
+  for p in data.profiles:
+    if not p.valid: raise newException(ValueError, "Invalid profile settings")
+  let tmp = path & ".tmp"
+  writeFile(tmp, $data.toJson)
+  if parseFile(tmp).jsonTo(SaveData) != data:
+    raise newException(IOError, "Settings validation failed")
+  if fileExists(path):
+    try:
+      let old = readProfiles(path)
+      if old.version == 1 and old.selected in 0..<old.profiles.len and old.profiles[old.selected].valid:
+        copyFile(path, path & ".bak")
+    except CatchableError: discard
+  moveFile(tmp, path)
+
+func bestKey*(fingerprint: string, rules: Rules): string =
+  fingerprint & "/" & rules.rulesKey
+
+proc updateBest*(p: var Profile, fingerprint: string, s: Session): bool =
+  if not s.done: return false
+  let key = bestKey(fingerprint, s.rules)
+  let entry = Best(score: s.score, hits: s.hits, misses: s.misses, pauses: s.pauses,
+    combo: s.maxCombo, passed: not s.failed, grade: s.grade)
+  if key in p.bests:
+    let old = p.bests[key]
+    template rank(a: Best): untyped =
+      (a.passed, a.score, a.hits, a.combo, -a.misses, -a.pauses)
+    if rank(entry) <= rank(old): return false
+  p.bests[key] = entry
+  true
+
+proc toggleFavorite*(p: var Profile, fp: string) =
+  let i = p.favorites.find(fp)
+  if i < 0: p.favorites.add fp
+  else: p.favorites.delete(i)

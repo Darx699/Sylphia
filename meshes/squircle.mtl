@@ -1,0 +1,4 @@
+newmtl BlankMaterial ():<StandardMaterial3D#-9223371989660465520>
+Kd 1.0 1.0 1.0
+Ke 0.0 0.0 0.0
+d 1.0

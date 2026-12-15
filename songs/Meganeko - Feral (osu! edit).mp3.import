@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dfeqmsqv3y230"
+path="res://.godot/imported/Meganeko - Feral (osu! edit).mp3-c95748e848a8d093d9cc0d932ef0ad6c.mp3str"
+
+[deps]
+
+source_file="res://songs/Meganeko - Feral (osu! edit).mp3"
+dest_files=["res://.godot/imported/Meganeko - Feral (osu! edit).mp3-c95748e848a8d093d9cc0d932ef0ad6c.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

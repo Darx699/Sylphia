@@ -1,117 +1,81 @@
-# Sound Space Plus
-> "Rhyt-Rhythmia"
->
-> - Edward "BTMC" Ling, 2024
+# Sylphia
 
-> [!CAUTION]
-> CAPO Games and rhythia.com are not affiliated nor supported by us! We do, however, support any modification of our logos/content in the client source because of our [license](https://github.com/David20122/sound-space-plus/blob/nightly/LICENSE.txt)!
+A desktop rhythm game for Redot 26.2 on Windows x64. The game runs in a native Nim 2.2.8 GDExtension. The project includes one Redot scene, shaders for album art and 3D notes and no gameplay scripts in GDScript.
 
-While you're here, join our discord in [here](https://discord.gg/rhythia)
+## Play
 
-# Table of contents
-(Stuff you will see in this README)
+Run **Sylphia.exe** in the Windows folder. Keep the DLL, PCK and songs folder together. The console wrapper is for diagnostics. No editor or Nim installation is needed to play.
 
-- [Downloading the game](#dl)
-    - [Important info before Downloading](#dl-imp)
-        - [Windows](#dl-win)
-        - [Linux](#dl-penguin)
-        - [Android](#dl-phone)
-    - [Making SSP executable on Linux](#dl-linuxfix)
-- [Troubleshooting](#tr)
-- [User Folder location](#usr)
-- [Updating the game](#upd)
-- [Developer zone](#dev)
+Move the cursor onto each approaching note as it reaches you. You don't need to click. The default uses relative mouse movement. Settings also supports absolute input, sensitivity, timing offset, note size, speed, hitbox, health modifiers, a reduced-motion mode and visual guides. To practise, open **Settings → Modifiers → No fail**.
 
-# Downloading and playing the game <a href="#dl-title" id="dl"/>
+| Control | Action |
+|---|---|
+| Mouse wheel or arrows | Select a track |
+| Enter or Space | Play the selected song |
+| /, P, F, Q, R | Search, preview, like, queue, random track |
+| Tab, Shift+Tab, Enter | Move focus and activate controls |
+| H | Open help from the library |
+| Esc | Back, pause or resume. Hold for a second to leave a duel or a no-pause run |
+| R during play | Restart solo |
+| Space during a long gap | Skip the break |
+| F11 | Toggle fullscreen |
 
-## IMPORTANT! <a href="#dl-main" id="dl-imp"/>
+**Songs → …** opens folder, refresh, discovery and help commands. The filter icon beside search controls ordering, difficulty and liked tracks. The profile button opens the profile manager. Library art fades between albums. Play starts in **Void**, on true black with a thin squircle mesh, a subtle border, a solid white cursor and a short tapered trail. The upper corners show track progress, score and stars. Combo is centered above the playfield. A single energy bar sits below it.
 
-- There's no point in git cloning this repository.
+- **Settings → Visuals** controls the border, grid, note mesh, world and trail independently. Choose **Choose image** or drop a local image on this page. Pick **Void** to return to black.
+- **Cursor** controls trail length, thickness, opacity and taper. **Input** includes cursor colour. Click the swatch's value and enter a six-digit RGB code. A 70 ms smart trail is enabled for new profiles. The cursor itself follows raw movement.
+- **Display** controls VSync, render scale, camera and the frame cap up to 1,000 fps or uncapped. This sets an upper limit. Actual frame rate depends on hardware.
+- **General** includes language, online access and a practice start time for solos. Practice runs skip best scores and replay saves. **Replay** controls recording, sampling and the cursor sample cap.
 
-  - Head to the [releases tab](https://github.com/David20122/sound-space-plus/releases) to Download this game.
+The native Redot camera and MultiMesh render the 3D notes. See [settings](docs/settings.md) for all control groups.
 
-- As of the Apr16 Update, Androids don't have a User Folder, this is temporary and will be changed in the future.
+Each hit is worth 50 points. The 10th, 20th and 30th consecutive hits raise the multiplier to 2×, 3× and 4×. Missing resets the multiplier. Earn the first six stars by hitting 15%, 30%, 45%, 60%, 75% and 90% of all notes in the chart. The seventh requires a perfect finish. [Scoring details](docs/rhythm.md)
 
-### For Windows users: <a href="#dl-main" id="dl-win"/>
+**Duel** connects two players directly. One hosts and one enters the host's IPv4 address. Use a trusted LAN or private VPN. Both players need matching chart files, music and rules. Select Ready on both computers. The default TCP port is 38471. [Connection details and limitations](docs/peer.md)
 
-- In [releases](https://github.com/David20122/sound-space-plus/releases), press on the `windows.zip` folder to download it
+## Library and saves
 
-- Once downloaded, do the following:
-  - Right click the folder and extract it to either a custom folder [RECOMMENDED] or the folder you downloaded to [NOT RECOMMENDED]. Alternatively, you can open the zip file and drag the contents inside to a custom folder.
-  - Run SoundSpacePlus.exe to play this, easy I know.
+Sylphia keeps its own data in `%APPDATA%\Sylphia`. The client does not write into the original Rhythia directories. To copy compatible settings and favourites, open **Settings → Profiles**. Old scores and replays are not automatically migrated.
 
-### For Linux users: <a href="#dl-main" id="dl-penguin"/>
+Drop one SSPM, TXT plus audio, SSPMR package, or Vulnus folder on the library. Drop an SSPRE recording to play it against a matching installed chart. Additional absolute paths go in `map_folders.txt` or `vmap_folders.txt`, one folder per line in the user directory. Refresh after changing the files. The library indexes local content on a worker. Artwork can come from the chart, a companion file, or supported audio tags.
 
-- In [releases](https://github.com/David20122/sound-space-plus/releases), press on the `linux.zip` folder to download it
+- [Charts, covers and imports](docs/charts.md)
+- [Rules, timing and replays](docs/rhythm.md)
+- [Profiles and migration](docs/migration.md)
+- [Custom backdrops](docs/worlds.md)
+- [Optional online catalogue](docs/catalog.md)
 
-- Once downloaded do the following:
-  - If you have a GUI File Explorer:
-    - In Downloads, right click and extract the files like on Windows OR open the zip and extract it
-  - If you don't have a GUI File Explorer:
-    - Download your game normally and `cd` to your Downloads folder (usually `cd ~/Downloads`)
-    - Inside your downloads folder type: `mkdir SSP && unzip linux.zip -d SSP/` to make a SSP directory and unzip linux.zip to that directory (REMEMBER TO INSTALL THE UNZIP PACKAGE USING YOUR PACKAGE MANAGER!!!)
-    
-### For Android Users: <a href="#dl-main" id="dl-phone"/>
+The catalogue has no configured service by default. Offline play and direct duels are independent of it. Live catalogue operation requires a compatible HTTPS endpoint.
 
-- Download gles2 on older devices, or gles3 on newer devices
-- Install the apk on your phone
+## Build from the fork
 
-## If you can't execute your game on Linux <a href="#dl-trouble" id="dl-linuxfix"/>
+Use PowerShell 7, Nim 2.2.8 with x64 GCC on PATH, Redot 26.2 stable and matching Windows export templates. Close any running editor using the DLL before rebuilding. No Nimble packages are required.
 
-- Open your terminal and do the following:
-```bash
-$ cd ~/DIRECTORY_OF_YOUR_SSP_FOLDER
-$ sudo chmod +x SoundSpacePlus.x86_64
-# Alternatively you can use
-# sudo chmod 777 SoundSpacePlus.x86.64
+```powershell
+$redot = 'C:\Users\virtualangel\Documents\Rhythia 2 Dev Folder\redot-engine\redot.windows.editor.x86_64.console.exe'
+.\build.ps1 -Redot $redot -Tests -Smoke -Export
 ```
 
-# Troubleshooting <a href="#tlsh-title" id="tr"/>
+The Windows distribution lands under `build/windows` unless `-Destination` is set. Use `.\build.ps1` for the library alone. Open the root `project.godot` after compiling. The game UI is constructed at runtime. The class uses the single-precision Windows x64 GDExtension ABI.
 
-As everything you download online, executing may or may not work.
-
-- [WINDOWS ONLY] If the game closes by itself
-  - Download and install [vc_redist](https://aka.ms/vs/17/release/vc_redist.x64.exe)
-  - Open the game.
-  - If your game still doesn't work, head to the [Discord](https://discord.gg/ssp) and head to the support channel.
-  
-  
-# User folder location <a href="#usr-title" id="usr"/>
-
-- Windows:
-
-`%appdata%\SoundSpacePlus`
-
-- Linux:
-
-`~/.local/share/SoundSpacePlus`
-
-- Android:
-
-Currently not available (Apr16 update)
-
-### Alternatively you can access the user folder if you go into settings and press User Folder
-
-# Updating your game <a href="#upd-title" id="upd"/>
-
-As the time goes, we all have the necessity to update what's old correct?
-
-### Here's how you do it then.
-
-- Head to the [latest version of the game](https://github.com/David20122/sound-space-plus/releases/latest) and Download it
-- On the location where your folder is delete or replace every file inside it
-  - Keep in mind that you <ins>**__DON'T__**</ins> lose your passes, replays or maps when update the game, those are located in the [user folder](#usr)
-  - [Apr25 Update] Windows and Linux users now have an integrated auto-updater as of the Apr25 update. Android and MacOS auto-updaters will come soon. [Click here to access the latest releases with auto-updaters](https://github.com/krmeet/sound-space-plus/releases/latest)
-- And you're done. You are now up-to-date.
-
-# Development <a href="dev-title" id="dev"/>
-After cloning the repository download the Discord Game SDK and put the following files into addons/discord_game_sdk:  
-- `discord_game_sdk.dll`  
-- `discord_game_sdk.dylib`  
-- `discord_game_sdk.so` (__rename to `libdiscord_game_sdk.so`__)  
-
-Don't forget to fetch the big files that are missing using
-```sh
-$ git lfs fetch --all
-$ git lfs pull
+```powershell
+# Standalone diagnostics in separate per-process QA profiles
+.\Sylphia.console.exe --headless -- --verify
+.\Sylphia.console.exe --headless -- --verify --full
+# Run these in two terminals, host first
+.\Sylphia.console.exe --headless -- --verify --host-test
+.\Sylphia.console.exe --headless -- --verify --guest-test
+# Load an external chart directly without importing it
+.\Sylphia.exe -- --map "D:\Music\example.sspm"
+.\Sylphia.exe -- --txt "D:\Music\chart.txt" --audio "D:\Music\track.ogg"
 ```
+
+## Scope
+
+This is a playable development build. The local fork preserves upstream history at c087830, plus a separate `reference/redot-26.2` branch containing the previously uncommitted Redot source and selected legacy edits. The working branch is `sylphia`. It targets the newer single-player project and adds private duels. No upstream or public repository was modified.
+
+Current differences include English, French and Spanish interface coverage, a smaller selection of bundled worlds and presentation options, and no VR, Discord, automatic update service, executable mod worlds, Steam matchmaking, relay, or ranked service. Some lower-level errors remain in English. The UI uses a fixed 16:9 canvas with letterboxing. Cover decoding, imports and replay file validation can still block briefly on large files. The game has not passed broad hardware, input-latency, accessibility or internet playtesting. See [roadmap](ROADMAP.md) and [validation](docs/validation.md).
+
+## Credits and distribution
+
+Original project copyright 2022 Basil under [MIT](LICENSE.txt). Lato fonts use the SIL Open Font License. Redot and Nim notices are under docs. The included chart audio, effects and world textures come from the local project. The three album covers are display artwork from the artists' release pages, referenced in [credits](docs/artwork.md). The software license does not grant blanket redistribution rights to music or artwork. Review those rights and sign the build before any public release.
