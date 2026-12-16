@@ -159,7 +159,7 @@ proc parseSspm*(data: string, withAudio = true): Chart =
     limit = first
     result.song.id = name()
     result.song.title = name()
-    discard name() # song name, independent of map name
+    result.recordingName = name()
     let authors = bounded(2, 4096)
     for i in 0..<authors:
       if i > 0: result.song.creator.add ", "

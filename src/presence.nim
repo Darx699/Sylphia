@@ -147,7 +147,8 @@ when defined(windows):
       else: return false
     s.input.len <= frameLimit+8
 
-  proc service(s: var Session, details,state:string,now:int64) =
+  proc service(s: var Session, details,state:string,now:int64,
+               listening = false, positionUs = 0'i64, durationUs = 0'i64) =
     try:
       if not s.receive() or (s.deadline != 0 and now >= s.deadline):
         s.resetPipe(now+backoff)
@@ -155,17 +156,24 @@ when defined(windows):
       if not s.ready or now < s.nextSend or s.pending.len > 0: return
       let action = displayText(details)
       let subject = displayText(state)
-      let key = action & "\n" & subject
-      if key != s.activityKey:
-        s.started = getTime().toUnix
+      let kind = if listening: 2 else: 0
+      let key = $kind & "\n" & action & "\n" & subject
+      let elapsed = if listening: clamp(positionUs,0'i64,durationUs) div 1_000_000 else: 0'i64
+      let start = getTime().toUnix - elapsed
+      # Use whole Unix seconds for desktop RPC. Ignore rounding jitter, but
+      # resynchronise after seeking, resuming or looping the same recording.
+      if key != s.activityKey or (listening and abs(start-s.started) > 1):
+        s.started = start
         s.activityKey = key
-      let activity = %*{"type":0,"details":action,"state":subject,
+      let activity = %*{"type":kind,"details":action,"state":subject,
                          "timestamps":{"start":s.started}}
+      if listening and durationUs > 0:
+        activity["timestamps"]["end"] = %(s.started + (durationUs+999_999) div 1_000_000)
       if not s.textOnly:
         activity["assets"] = %*{"large_image":"logo","large_text":"Sylphia"}
       if not s.basic:
-        # The member list already prefixes the selected field with “Playing”.
-        activity["status_display_type"] = %(if action == "Playing": 1 else: 0)
+        # Show “Listening to <title>” or “Playing <chart>” in member lists.
+        activity["status_display_type"] = %(if listening: 2 elif action == "Playing": 1 else: 0)
       let body = $activity
       if body == s.previous: return
       if not s.requestActivity(activity):
@@ -182,7 +190,8 @@ proc closePresence*() =
     if rpc.ready: discard rpc.requestActivity(newJNull())
     rpc.resetPipe(0)
 
-proc updatePresence*(enabled:bool, details,state:string) =
+proc updatePresence*(enabled:bool, details,state:string,
+                     listening = false, positionUs = 0'i64, durationUs = 0'i64) =
   when defined(windows):
     if not enabled:
       if rpc.pipe != 0 or rpc.retry != 0: closePresence()
@@ -193,4 +202,4 @@ proc updatePresence*(enabled:bool, details,state:string) =
       rpc.retry = now+backoff
       for i in 0..9:
         if rpc.connectPipe(r"\\?\pipe\discord-ipc-" & $i,sylphiaId,now): break
-    if rpc.pipe != 0: rpc.service(details,state,now)
+    if rpc.pipe != 0: rpc.service(details,state,now,listening,positionUs,durationUs)

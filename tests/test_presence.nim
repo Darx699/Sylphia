@@ -55,6 +55,28 @@ when defined(windows):
         check rpc.pipe == 0
         check readFake(server).contains("\"activity\":null")
 
+    test "radio advertises the recording, follows seeks and restores the menu":
+      fakePipe:
+        discard readFake(server)
+        sendFake(server,packet(1,ready))
+        rpc.service("Feral","Meganeko",101,true,15_000_000,148_000_000)
+        let track = parseJson(readFake(server)[8..^1])["args"]["activity"]
+        check track["type"].getInt() == 2
+        check track["status_display_type"].getInt() == 2
+        check track["details"].getStr() == "Feral"
+        check track["state"].getStr() == "Meganeko"
+        let start = track["timestamps"]["start"].getBiggestInt()
+        check track["timestamps"]["end"].getBiggestInt() == start + 148
+        sendFake(server,packet(1,"""{"cmd":"SET_ACTIVITY","nonce":"1"}"""))
+        rpc.service("Feral","Meganeko",5000,true,75_000_000,148_000_000)
+        let seek = parseJson(readFake(server)[8..^1])["args"]["activity"]
+        check seek["timestamps"]["start"].getBiggestInt() < start - 55
+        sendFake(server,packet(1,"""{"cmd":"SET_ACTIVITY","nonce":"2"}"""))
+        rpc.service("In Main Menu","Selecting a song",9500)
+        let menu = parseJson(readFake(server)[8..^1])["args"]["activity"]
+        check menu["type"].getInt() == 0
+        check not menu["timestamps"].hasKey("end")
+
     test "invalid frame size and idle handshake use retry delay":
       fakePipe:
         sendFake(server,packet(1,repeat("a",frameLimit+1))[0..<8])

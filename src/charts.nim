@@ -29,6 +29,7 @@ type
 
   Chart* = object
     song*: Song
+    recordingName*: string  # Optional soundtrack name, independent of the map title.
     notes*: seq[Note]
     audio*: seq[byte]  # embedded audio only
     audioExt*: string

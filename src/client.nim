@@ -350,7 +350,9 @@ proc takePrepared() =
       seekMusic(0,0)
       radioErrors = 0
       previewing = true
-      if radio and radioPaused: hold(true)
+      if radio:
+        describeTrack(radioSong,chart.recordingName)
+        if radioPaused: hold(true)
     of duelLoad:
       if connected and net.matched and not net.ready and net.remoteFingerprint == chart.song.fingerprint:
         net.toggleReady()

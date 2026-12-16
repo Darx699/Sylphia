@@ -1,11 +1,10 @@
 ## Discord owns the application title. Details and state are the two
-## activity lines below it. Only a playing, paused or finished chart is named.
+## activity lines below it. Radio follows the player independently of selection.
 const presenceIdleSeconds = 300.0
 var lastActiveMedia: float
 
 proc activityLines(): tuple[details, state: string] =
-  let listening = radio and not radioPaused
-  if page == playing or listening:
+  if page == playing:
     lastActiveMedia = time
   result = case page
   of playing:
@@ -18,13 +17,17 @@ proc activityLines(): tuple[details, state: string] =
   of catalogPage: ("Discovering songs","Browsing the catalogue")
   of tapesPage: ("In replays","Choosing a replay")
   of importPage: ("Importing songs",if copying: "Copying maps" else: "Choosing a collection")
-  of libraryPage:
-    ("In Main Menu",if listening: "Listening to music" else: "Selecting a song")
+  of libraryPage: ("In Main Menu","Selecting a song")
   if time - max(lastInteraction,lastActiveMedia) >= presenceIdleSeconds:
     result.state = "AFK"
 
 proc tickPresence() =
   if headless or "--verify" in args or time < presenceAt: return
   presenceAt = time+0.5
+  if radio and previewing and not radioPaused and musicActive():
+    lastActiveMedia = time
+    updatePresence(pref.online and pref.discord,radioTitle,radioArtist,
+      listening = true, positionUs = musicPosition(), durationUs = audioLengthUs)
+    return
   let lines = activityLines()
   updatePresence(pref.online and pref.discord,lines.details,lines.state)

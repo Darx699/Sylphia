@@ -11,13 +11,17 @@ Sylphia connects to application **1346947564112707614**. Discord supplies the ap
 | Activity | Details | State |
 |---|---|---|
 | Song list | In Main Menu | Selecting a song |
-| Radio | In Main Menu | Listening to music |
+| Radio playing | Song title | Recording artist |
 | Idle song list | In Main Menu | AFK |
 | Solo map | Playing | Song title |
 | Duel | Playing a duel | Song title |
 | Replay | Watching a replay | Song title |
 | Paused map | Paused | Song title |
 | Results | Viewing results | Song title |
+
+Radio uses Discord's [Listening activity](https://docs.discord.com/developers/events/gateway-events#activity-object-activity-types). Its progress bar follows the audio, including seeks and track changes. The member list uses the song title. Browsing or opening Settings keeps the playing track visible. Pause or stop to return to the current page's activity. Automatic previews keep the menu status.
+
+The player reads the artist from the recording or map title when it contains an artist and title separated by a dash. Missing credits appear as **Unknown artist**. The map author can be a different person.
 
 After five minutes without input the state changes to **AFK**. Active gameplay, replay playback and radio listening keep the activity live. Preferences, imports, replay selection and Discover each display their own page and action. The client uses no token or application secret.
 

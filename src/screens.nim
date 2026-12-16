@@ -141,8 +141,8 @@ proc radioPopup() =
   discard hot(0,0,1280,720,"dismiss")
   glass(618,96,396,230,rgb(0x141a29,0.985),24,18)
   picture(radioSong.trackCover,642,118,60,60)
-  rawLabel(718,141,radioSong.mainTitle.short(29),19,white,heavy,263)
-  rawLabel(718,166,radioSong.artist.short(32),15,dim,regular,263)
+  rawLabel(718,141,radioTitle.short(29),19,white,heavy,263)
+  rawLabel(718,166,radioArtist.short(32),15,dim,regular,263)
   let pos = musicPosition()
   let duration = if previewing: audioLengthUs else: 0'i64
   let progress = clamp(pos/max(duration,1'i64),0.0,1.0)*348
