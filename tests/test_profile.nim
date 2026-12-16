@@ -18,7 +18,7 @@ suite "Profiles and personal bests":
     check rows.len == profileTab and settingsPerPage == 10
     check 22 in rows[4] and settingsTabs[4] == "Cursor"
     check 23 in rows[2] and settingsTabs[2] == "Notes"
-    var seen: array[100,int]
+    var seen: array[101,int]
     for tab in rows:
       for page in 0 .. ((tab.len-1) div settingsPerPage):
         let start = page * settingsPerPage
@@ -31,7 +31,7 @@ suite "Profiles and personal bests":
     check hoveredSetting(0,0) == -1
     for count in seen: check count == 1
     pref = fresh()
-    for id in 31..99:
+    for id in 31..100:
       check extraName(id).len > 0
       let before = extraValue(id)
       check before.len > 0
@@ -41,7 +41,7 @@ suite "Profiles and personal bests":
         check adjustExtra(id, -1)
       check extraValue(id) != before
       check pref.valid
-    check not adjustExtra(100, 1)
+    check not adjustExtra(101, 1)
     let dir = createTempDir("profile-", "", getAppDir())
     defer: removeDir(dir)
     let path = dir/"save.json"
@@ -50,7 +50,7 @@ suite "Profiles and personal bests":
     check loadData(path) == data
 
   test "repeated row changes stay within range and values outside bounds are rejected":
-    for id in 31..99:
+    for id in 31..100:
       pref = fresh()
       for step in [1, -1]:
         for i in 0..300:

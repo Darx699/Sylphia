@@ -13,6 +13,7 @@ Move the cursor onto each approaching note as it reaches you. You don't need to 
 | Mouse wheel or arrows | Select a track |
 | Enter or Space | Play the selected song |
 | /, P, F, Q, R | Search, preview, like, queue, random track |
+| B | Start radio or reopen its controls |
 | Tab, Shift+Tab, Enter | Move focus and activate controls |
 | Ctrl+O | Toggle settings from the library and other menus |
 | I, M, H | Import songs, open Mods, open help |
@@ -27,7 +28,9 @@ The filter beside search has separate **Favourites first** and **Liked only** ch
 
 - Search across six categories in **Settings**. **Notes** contains approach rate and note meshes. **Cursor** contains cursor size, tablet mode, colour and trail controls. **Visuals** controls the border, grid, custom image, HUD and world.
 - **General** includes UI scale, FPS, VSync, render scale, language, replay settings and [Discord presence](docs/discord.md). **Gameplay** includes the practice start time. Practice runs skip best scores and replay saves.
-- **Audio** lets you select an output and hear a test. New profiles preview music automatically. An existing profile retains its previous preview setting.
+- **Audio** lets you select an output and hear a test. Automatic previews play from the beginning through the full track. New profiles enable them by default.
+- **Radio** plays your filtered library continuously, starting with the selected song. Click the progress bar to seek, or use shuffle, previous, pause, next and stop. Browse other songs without interrupting playback. Press P on another song to switch to it. Starting a map stops radio.
+- **Solo play** gives you two seconds to get ready unless Skip intro is on. After the last note you can listen to the ending or press Space to see results immediately.
 
 The native Redot camera and MultiMesh render the 3D notes. See [settings](docs/settings.md) for all control groups.
 

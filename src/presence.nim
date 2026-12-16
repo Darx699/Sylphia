@@ -20,7 +20,8 @@ proc displayText(s: string): string =
       result.setLen(before)
       break
   result = result.strip()
-  if result.len < 2 or result.validateUtf8 != -1: result = "Sylphia"
+  if result.len == 1: result = "♪ " & result
+  if result.len == 0 or result.validateUtf8 != -1: result = "Unknown track"
 
 proc packet(op: int, payload: string): string =
   result = newString(8)
@@ -61,7 +62,7 @@ when defined(windows):
     serial: int
     started: int64
     activityKey: string
-    basic: bool
+    basic, textOnly: bool
   var rpc: Session
 
   proc send(s: Session, value: string): bool =
@@ -123,9 +124,11 @@ when defined(windows):
         if msg.kind != JObject: return false
         let evt = msg{"evt"}.getStr()
         if evt == "ERROR":
-          # Older desktop clients can reject the optional status display field.
-          if s.ready and not s.basic and msg{"nonce"}.getStr() == s.pending:
-            s.basic = true
+          # Retry without optional fields if an older client rejects them,
+          # or the application has not published the logo asset yet.
+          if s.ready and not s.textOnly and s.pending.len > 0 and msg{"nonce"}.getStr() == s.pending:
+            if s.basic: s.textOnly = true
+            else: s.basic = true
             s.pending = ""
             s.deadline = 0
             s.previous = ""
@@ -150,13 +153,19 @@ when defined(windows):
         s.resetPipe(now+backoff)
         return
       if not s.ready or now < s.nextSend or s.pending.len > 0: return
-      let key = displayText(details) & "\n" & displayText(state)
+      let action = displayText(details)
+      let subject = displayText(state)
+      let key = action & "\n" & subject
       if key != s.activityKey:
         s.started = getTime().toUnix
         s.activityKey = key
-      let activity = %*{"type":0,"details":displayText(details),"state":displayText(state),
+      let activity = %*{"type":0,"details":action,"state":subject,
                          "timestamps":{"start":s.started}}
-      if not s.basic: activity["status_display_type"] = %2
+      if not s.textOnly:
+        activity["assets"] = %*{"large_image":"logo","large_text":"Sylphia"}
+      if not s.basic:
+        # The member list already prefixes the selected field with “Playing”.
+        activity["status_display_type"] = %(if action == "Playing": 1 else: 0)
       let body = $activity
       if body == s.previous: return
       if not s.requestActivity(activity):

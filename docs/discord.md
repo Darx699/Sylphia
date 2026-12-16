@@ -6,9 +6,24 @@ The game uses [Discord's desktop RPC protocol](https://docs.discord.com/develope
 
 ## Application identity
 
-Sylphia connects to application **1346947564112707614**. It sets the details line to **Sylphia** and asks Discord to display that line in the member list. The state shows the page or play mode and current song, with an elapsed timer for each activity. Older clients that reject the display option receive a simpler activity. The client uses no token or application secret.
+Sylphia connects to application **1346947564112707614**. Discord supplies the application title. The game sends the next two lines and starts a fresh elapsed timer when the activity changes.
 
-Discord controls the registered title and icon on the activity card. This build uses the artwork associated with the application in Discord. The Windows icon and splash screen are packaged separately and are never uploaded.
+| Activity | Details | State |
+|---|---|---|
+| Song list | In Main Menu | Selecting a song |
+| Radio | In Main Menu | Listening to music |
+| Idle song list | In Main Menu | AFK |
+| Solo map | Playing | Song title |
+| Duel | Playing a duel | Song title |
+| Replay | Watching a replay | Song title |
+| Paused map | Paused | Song title |
+| Results | Viewing results | Song title |
+
+After five minutes without input the state changes to **AFK**. Active gameplay, replay playback and radio listening keep the activity live. Preferences, imports, replay selection and Discover each display their own page and action. The client uses no token or application secret.
+
+## Discord artwork
+
+The client requests the large image asset **logo**. The transparent 1024 × 1024 [logo.png](logo.png) comes from the same white SVG mark used in the song browser. To publish this asset, the application owner can add that PNG to [Discord's application assets](https://discord.com/developers/applications/1346947564112707614/rich-presence/assets) under the key **logo**. The game does not upload files or modify the Discord application. Older clients that reject optional activity fields receive a simpler update.
 
 ## Verification
 

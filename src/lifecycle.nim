@@ -607,16 +607,7 @@ proc tick(n: Gd, dt: float64) =
   inc screenFrame
   if page == configPage and (tab == 5 or 40 in visibleSettings):
     audioMeter = max(audioMeter-dt*1.7,clamp((peakDb()+60)/60,0.0,1.0))
-  if previewing and time >= previewUntil: endPreview()
-  if pref.autoPreview and page == libraryPage and songs.len > 0 and matchesIdx.len > 0 and "--verify" notin args:
-    if lastPreview != current.fingerprint:
-      lastPreview = current.fingerprint
-      previewAt = time+0.38
-    elif previewAt > 0 and time >= previewAt and loading == idleLoad:
-      previewAt = 0
-      if not previewing: request(current,previewLoad)
-  else:
-    lastPreview = ""
+  tickListening()
   takePrepared()
   if scanning and loading == idleLoad and page notin {playing, paused, results} and not net.locked:
     var lib: Library
@@ -637,25 +628,12 @@ proc tick(n: Gd, dt: float64) =
     saveTimer-=dt
     if saveTimer <= 0: persist()
   importTick()
-  if not headless and "--verify" notin args and time>=presenceAt:
-    presenceAt=time+0.5
-    let state=case page
-      of playing: (if isDuel: "Playing a duel" elif isReplay: "Watching a replay" else: "Playing solo")
-      of paused: "Paused"
-      of results: "Viewing results"
-      of duelPage: "In a duel lobby"
-      of catalogPage: "Discovering songs"
-      of tapesPage: "Browsing replays"
-      of importPage: "Importing songs"
-      of configPage: "In settings"
-      else: "Browsing songs"
-    let status = if page in {playing,paused,results}: state & "  ·  " & chart.song.title.short(86) else: state
-    updatePresence(pref.online and pref.discord,"Sylphia",status)
+  tickPresence()
   pollNetwork()
   tickHold(n)
   if page == playing:
     syncPointer(n)
-    if not headless and not isDuel and not isReplay and not pref.noPause and
+    if not outro and not headless and not isDuel and not isReplay and not pref.noPause and
          "--verify" notin args and not n.call("get_window").call("has_focus").boolean:
       pauseGame()
     else: stepGame(dt)

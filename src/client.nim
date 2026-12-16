@@ -32,7 +32,13 @@ var
   menuScale = 1.0
   layoutDirty = true
   previewing: bool
-  previewUntil: float
+  radio, radioPaused, radioShuffle, outro: bool
+  radioSong: Song
+  radioTracks, stationOrder: seq[int]
+  held: string
+  radioIndex, radioErrors: int
+  lastInteraction, practiceLead: float
+  practiceTarget: int64
   edit: Field
   data: SaveData
   userDir, savePath, legacyDir: string
@@ -78,7 +84,8 @@ template report(s: string) =
 
 include backdrops
 
-proc endPreview() =
+proc endPreview(force = false) =
+  if radio and not force: return
   if previewing:
     stopMusic()
     previewing = false
@@ -120,14 +127,14 @@ proc transitionTo(next: Page) =
   except CatchableError: reset previousPage
 
 proc pointerMode(): int =
-  if page != playing or isReplay: 0
+  if page != playing or isReplay or outro: 0
   elif pref.tablet or pref.absolute or not pref.lockMouse: 1
   else: 2
 
 proc changePage(next: Page) =
   transitionTo(next)
   endPreview()
-  cancelPending()
+  if not radio or loading != previewLoad: cancelPending()
   page = next
   if next == configPage:
     settingsQuery.setLen(0)
@@ -184,6 +191,7 @@ proc filter() =
       else: cmp(songs[a].durationUs, songs[b].durationUs))
   if matchesIdx.len > 0 and selected notin matchesIdx:
     endPreview()
+    if loading == previewLoad and not radio: cancelPending()
     selected = matchesIdx[0]
   keepVisible()
   tellPeer()
@@ -197,7 +205,7 @@ proc choose(i: int) =
   if i notin 0..<songs.len: return
   if selected != i:
     endPreview()
-    if loading == previewLoad: cancelPending()
+    if loading == previewLoad and not radio: cancelPending()
   selected = i
   keepVisible()
   tellPeer()
@@ -210,6 +218,7 @@ proc scan() =
   except CatchableError as e: report(e.msg)
   startScan(roots, userDir/"library-cache.json")
   scanning = true
+proc orderRadio()
 proc updateLibrary(lib: sink Library) =
   let fp = if songs.len > 0: current.fingerprint else: ""
   songs = builtins
@@ -221,6 +230,7 @@ proc updateLibrary(lib: sink Library) =
   for i, s in songs:
     if s.fingerprint == fp: selected = i
   filter()
+  if radio: orderRadio()
   scanning = false
   skippedCount = lib.rejected
   if lib.issues.len > 0:
@@ -237,6 +247,7 @@ proc disconnect() =
   if net != nil: net.close()
   net = nil
 proc leavePlay() =
+  outro = false
   stopMusic()
   if isDuel: disconnect()
   if queued: queue.setLen(0)
@@ -245,11 +256,27 @@ proc leavePlay() =
   if isReplay: refreshTapes()
   isReplay = false
   isDuel = false
+proc stopRadio() =
+  if loading == previewLoad: cancelPending()
+  endPreview(true)
+  radio = false
+  radioPaused = false
+  radioTracks.setLen(0)
+  stationOrder.setLen(0)
+  previewAt = 0
+  lastPreview = if songs.len > 0: current.fingerprint else: ""
+
 proc request(s: Song, mode: LoadMode) =
-  endPreview()
+  if mode != previewLoad and radio: stopRadio()
+  endPreview(true)
   prepareSong(s)
   loading = mode
+
+include radio
+proc prepareNoteAngles()
 proc launch(watch = false, duel = false) =
+  outro = false
+  practiceLead = 0
   let rules = if watch: replay.rules else: pref.rules
   practice = not duel and not watch and pref.practiceMs > 0
   var startUs = 0'i64
@@ -259,6 +286,7 @@ proc launch(watch = false, duel = false) =
     while first < chart.notes.high and chart.notes[first].timeUs < startUs: inc first
     game = newSession(chart.notes[first..^1], rules)
   else: game = newSession(chart.notes, rules)
+  prepareNoteAngles()
   isDuel = duel
   until = 0
   isReplay = watch
@@ -271,9 +299,15 @@ proc launch(watch = false, duel = false) =
 
   if watch: replay.rewind()
   elif pref.recordReplays and not practice: replay = newReplay(chart.song.id, chart.song.fingerprint, rules, pref.replayMode, pref.replayLimit)
-  let delay = if duel: 1_200_000+net.untilStartMs()*1000 elif pref.disableIntro: 0 else: 1_200_000
-  cue(rules.speed, pref.music, int64(delay.float*rules.speed))
-  if practice: seekMusic(startUs, pref.offset)
+  let delay = if duel: 1_200_000+net.untilStartMs()*1000 elif pref.disableIntro: 0 else: 2_000_000
+  let extra = if duel or pref.disableIntro: 0 else: max(0,pref.offset*1000)
+  cue(rules.speed, pref.music, int64(delay.float*rules.speed)+extra)
+  if practice:
+    practiceTarget = startUs
+    if pref.disableIntro: seekMusic(startUs,pref.offset)
+    else:
+      practiceLead = 2.0
+      clockUs = startUs-int64(practiceLead*rules.speed*1e6)
   game.timeUs = clockUs
   changePage(playing)
   echo "PLAY ", chart.song.title, " notes=", game.notes.len, " duel=", duel, " replay=", watch
@@ -305,6 +339,7 @@ proc takePrepared() =
   loading = idleLoad
   if response.error.len > 0:
     report("Cannot load — " & response.error)
+    if mode == previewLoad and radio: radioFailure()
     return
   try:
     setMusic(response.audio, response.chart.audioExt)
@@ -312,9 +347,10 @@ proc takePrepared() =
     case mode
     of previewLoad:
       cue(1, pref.menu, 0)
-      seekMusic(min(30_000_000'i64, chart.song.durationUs div 4), 0)
-      previewUntil = time+18
+      seekMusic(0,0)
+      radioErrors = 0
       previewing = true
+      if radio and radioPaused: hold(true)
     of duelLoad:
       if connected and net.matched and not net.ready and net.remoteFingerprint == chart.song.fingerprint:
         net.toggleReady()
@@ -327,12 +363,15 @@ proc takePrepared() =
       if queued: queue.delete(0)
       launch()
     else: discard
-  except CatchableError as e: report(e.msg)
-proc progress(): float = clamp(game.timeUs/max(1'i64, chart.song.durationUs), 0.0, 1.0)
+  except CatchableError as e:
+    report(e.msg)
+    if mode == previewLoad and radio: radioFailure()
+proc progress(): float = clamp(game.timeUs/max(1'i64, max(chart.song.durationUs,audioLengthUs)), 0.0, 1.0)
 proc publishStats() =
   net.publish(Stats(score: game.score, combo: game.combo, accuracy: game.accuracy,
     progress: progress(), x: cx, y: cy, failed: game.failed), game.done)
 proc finish() =
+  outro = false
   stopMusic()
   if game.failed and pref.autoRetry and not isDuel and not isReplay:
     launch()
@@ -362,6 +401,9 @@ proc finish() =
   echo "RESULT score=", game.score, " hits=", game.hits, " misses=", game.misses, " stars=", game.stars, " grade=", game.grade,
       " failed=", game.failed
 proc pauseGame() =
+  if outro:
+    finish()
+    return
   if isDuel:
     return
   if pref.noPause and not isReplay:
@@ -387,7 +429,7 @@ proc aimAbsolute(dx,dy: float) =
   path.sample(cx,cy,tickSeconds())
 
 proc syncPointer(n: Gd) =
-  if headless or isReplay or "--verify" in args: return
+  if headless or isReplay or outro or "--verify" in args: return
   if not n.call("get_window").call("has_focus").boolean:
     penContact = false
     return
@@ -413,7 +455,16 @@ proc stepGame(dt: float) =
     resumeIn-=dt
     if resumeIn <= 0: hold(false)
     return
+  if practiceLead > 0:
+    practiceLead = max(0.0,practiceLead-dt)
+    game.timeUs = practiceTarget-int64(practiceLead*game.rules.speed*1e6)
+    if practiceLead > 0: return
+    seekMusic(practiceTarget,pref.offset)
   let t = advance(dt, game.rules.speed, pref.offset)
+  if outro:
+    game.timeUs = t
+    if musicEnded(): finish()
+    return
   if isReplay: replay.play(game, t, cx, cy)
   else:
     let inp = singleton("Input")
@@ -435,7 +486,14 @@ proc stepGame(dt: float) =
       if j.hit and pref.hitAtCursor: bursts.add (cx,cy,time,true)
       else: bursts.add (n.x.float,n.y.float,time,j.hit)
   if isDuel: publishStats()
-  if game.done: finish()
+  if game.done:
+    if not game.failed and not musicEnded():
+      outro = true
+      held = ""
+      bursts.setLen(0)
+      path.clear()
+      singleton("Input").call("set_mouse_mode",0)
+    else: finish()
 
 func cycle(t:float):Ink
 proc heading(title, sub:string)
@@ -448,4 +506,5 @@ include screens
 include panels
 include playfield
 include preview
+include activity
 include lifecycle

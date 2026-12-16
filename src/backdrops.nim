@@ -9,7 +9,7 @@ var
   transitionStart: float
   coversOnline: bool
   coverAttempts: Table[string,float]
-  requestedRows: array[5, string] # selected song, then the four visible rows
+  requestedRows: array[6, string] # selection, four visible rows and radio
 
 proc texture(data: seq[byte], thumb = false): Gd =
   let ext = if data.validBmp: "bmp" else: data.imageFormat
@@ -144,6 +144,7 @@ proc checkCover() =
     setAlbum(covers.getOrDefault(coverKey,jackets[0]),animate)
   if page != playing:
     requestJacket(s,0)
+    if radio: requestJacket(radioSong,5)
     if page == libraryPage:
       for i in scroll..<min(matchesIdx.len,scroll+4):
         let id = matchesIdx[i]

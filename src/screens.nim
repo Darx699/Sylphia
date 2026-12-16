@@ -7,9 +7,8 @@ include mods
 
 proc initIcons() =
   for name in ["heart", "liked", "play", "more", "filters", "settings", "search", "queue", "preview", "stop",
-      "shuffle", "exit", "help", "rating"]:
+      "shuffle", "exit", "help", "rating", "broadcast", "skip-back", "skip-forward", "pause", "logo"]:
     icons[name] = loadResource("res://art/icons/" & name & ".svg")
-  icons["logo"] = loadResource("res://art/sylphia.png")
   icons["banner"] = loadResource("res://art/banner.png")
   for item in modIcons:
     icons[item.asset] = loadResource("res://art/icons/" & item.asset & ".svg")
@@ -43,6 +42,14 @@ proc nav() =
     if active or over: glass(x, 39, 128, 40, white.fade(if active: 0.16 else: 0.09), 20, 0)
     center(x, 65, 128, s, 16, if active or over: white else: dim, if active: heavy else: regular)
     if i == 1 and connected: disc(x+94, 59, 3, mint)
+  if not connected and (radio or matchesIdx.len > 0):
+    let active = radio and not radioPaused
+    let overRadio = hot(879,37,133,44,"radio")
+    let ink = if active: mint elif overRadio or radio: white else: dim
+    glass(879,37,133,44,ink.fade(if overRadio: 0.18 elif radio: 0.12 else: 0.06),22,0)
+    icon("broadcast",906,59,22,ink)
+    label(927,65,"Radio",16,ink,heavy)
+    if active: disc(994,59,3,mint)
   iconKey(1053, 59, "help", "help", "How to play")
   iconKey(1108, 59, "settings", "config", "Settings", false, page == configPage)
   let over = hot(1142, 37, 44, 44, "profile")
@@ -106,8 +113,10 @@ proc libraryScreen() =
     if pref.rules.noFail: meta.add "    ·    " & tr("No fail")
     rawCenter(x, 527, 624, meta, 16, dim, regular)
     let y = 591.0
-    if not connected: iconKey(678, y, if previewing: "stop" else: "preview", "preview",
-        if previewing: "Stop" else: "Preview   P", true, previewing, 54)
+    if not connected:
+      let active = if radio: radioSong.fingerprint == s.fingerprint and not radioPaused else: previewing
+      iconKey(678,y,if not active: "preview" elif radio: "pause" else: "stop","preview",
+          if not active: "Preview   P" elif radio: "Pause" else: "Stop",true,active,54)
     let liked = s.fingerprint in pref.favorites
     iconKey(746, y, if liked: "liked" else: "heart", "favorite", if liked: "Unlike   F" else: "Like   F",
         true, liked, 54)
@@ -127,7 +136,35 @@ proc libraryScreen() =
       center(x, 664, 624, (if pb.passed: "Best" else: "Best attempt") & "    " & points(pb.score) &
           "    ·    " & pb.grade, 15, dim, regular)
 
+proc radioPopup() =
+  targets.setLen(0)
+  discard hot(0,0,1280,720,"dismiss")
+  glass(618,96,396,230,rgb(0x141a29,0.985),24,18)
+  picture(radioSong.trackCover,642,118,60,60)
+  rawLabel(718,141,radioSong.mainTitle.short(29),19,white,heavy,263)
+  rawLabel(718,166,radioSong.artist.short(32),15,dim,regular,263)
+  let pos = musicPosition()
+  let duration = if previewing: audioLengthUs else: 0'i64
+  let progress = clamp(pos/max(duration,1'i64),0.0,1.0)*348
+  let seeking = hot(642,187,348,22,"radioSeek")
+  glass(642,196,348,4,white.fade(0.18),2,0)
+  if progress > 1: glass(642,196,progress,4,mint,2,0)
+  if seeking: disc(642+progress,198,5,mint)
+  rawLabel(642,224,stamp(pos),14,dim)
+  rawCenter(936,224,60,stamp(duration),14,dim,regular)
+  hoverHint = ""
+  iconKey(666,268,"shuffle","radioShuffle","Shuffle",false,radioShuffle)
+  iconKey(741,268,"skip-back","radioPrev","Previous")
+  iconKey(816,268,if radioPaused: "play" else: "pause","radioPause",
+    if radioPaused: "Resume" else: "Pause",true,true,54)
+  iconKey(891,268,"skip-forward","radioNext","Next")
+  iconKey(966,268,"stop","radioStop","Stop")
+  if hoverHint != "": rawCenter(688,314,256,hoverHint,14,mint,regular)
+
 proc drawPopover() =
+  if popover=="radio":
+    radioPopup()
+    return
   if popover=="palette":
     pickerPopup()
     return

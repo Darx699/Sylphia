@@ -1,0 +1,72 @@
+## Menu playback uses the same decoder as gameplay. Keep a separate order
+## so that browsing the library doesn't interrupt the station.
+proc arrangeTracks() =
+  radioTracks = stationOrder
+  if radioShuffle: radioTracks.shuffle()
+  radioIndex = -1
+  for i, id in radioTracks:
+    if songs[id].fingerprint == radioSong.fingerprint:
+      radioIndex = i
+      if radioShuffle:
+        swap(radioTracks[0],radioTracks[i])
+        radioIndex = 0
+      break
+
+proc orderRadio() =
+  stationOrder = matchesIdx
+  arrangeTracks()
+
+proc startRadio() =
+  if matchesIdx.len == 0 or connected: return
+  radio = true
+  radioPaused = false
+  radioSong = current
+  orderRadio()
+  previewAt = 0
+  lastPreview = current.fingerprint
+  radioErrors = 0
+  if previewing and chart.song.fingerprint == radioSong.fingerprint:
+    hold(false)
+  else:
+    request(radioSong,previewLoad)
+
+proc radioStep(step:int) =
+  if radioTracks.len == 0:
+    stopRadio()
+    popover = ""
+    return
+  let follow = page == libraryPage and current.fingerprint == radioSong.fingerprint
+  radioIndex = (radioIndex+step+radioTracks.len) mod radioTracks.len
+  let id = radioTracks[radioIndex]
+  radioSong = songs[id]
+  if follow and id in matchesIdx: choose(id)
+  radioPaused = false
+  request(radioSong,previewLoad)
+
+proc radioFailure() =
+  inc radioErrors
+  if radioErrors >= min(8,radioTracks.len):
+    stopRadio()
+    popover = ""
+  else: radioStep(1)
+
+proc toggleRadioPause() =
+  radioPaused = not radioPaused
+  if previewing: hold(radioPaused)
+
+proc tickListening() =
+  if previewing and not radioPaused and not musicActive():
+    endPreview(true)
+    if radio: radioStep(1)
+  if radio: return
+  if pref.autoPreview and page == libraryPage and songs.len > 0 and matchesIdx.len > 0 and
+      "--verify" notin args and not connected:
+    if lastPreview != current.fingerprint:
+      lastPreview = current.fingerprint
+      previewAt = time+0.65
+    elif previewAt > 0 and time >= previewAt and loading == idleLoad:
+      previewAt = 0
+      if not previewing: request(current,previewLoad)
+  else:
+    previewAt = 0
+    lastPreview = ""

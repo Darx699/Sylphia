@@ -3,6 +3,10 @@ import std/[strutils, tables]
 
 var languageId*: int  ## 0 English, 1 French, 2 Spanish
 const messages = [
+  ("Skip outro   Space","Passer la fin   Espace","Saltar final   Espacio"),
+  ("Radio","Radio","Radio"),
+  ("Shuffle","Aléatoire","Aleatorio"),
+  ("Pause","Pause","Pausa"),
   ("Restart","Recommencer","Reiniciar"),
   ("Tap Esc to pause. Hold Esc to leave or R to restart. Space skips breaks.","Échap met en pause. Maintiens Échap pour quitter ou R pour recommencer.","Esc pausa la partida. Mantén Esc para salir o R para reiniciar."),
   ("Favourites first","Favoris d’abord","Favoritos primero"),

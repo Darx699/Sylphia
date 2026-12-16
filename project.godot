@@ -1,24 +1,38 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
 config_version=5
+
 [application]
+
 config/name="Sylphia"
-config/version="0.4.0"
+config/version="0.5.0"
+run/main_scene="res://main.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Sylphia"
-run/main_scene="res://main.tscn"
+boot_splash/bg_color=Color(0.0667, 0.102, 0.2, 1)
 config/features=PackedStringArray("26.2", "GL Compatibility", "Redot")
-config/icon="res://art/sylphia.png"
 boot_splash/image="res://art/banner.png"
-boot_splash/fullsize=true
-boot_splash/bg_color=Color(0.0667,0.102,0.2,1)
+config/icon="res://art/sylphia.png"
+
+[audio]
+
+driver/output_latency=10
+
 [display]
+
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/vsync/vsync_mode=1
-[audio]
-driver/output_latency=10
+
 [rendering]
+
 renderer/rendering_method="gl_compatibility"
-environment/defaults/default_clear_color=Color(0,0,0,1)
 anti_aliasing/quality/msaa_3d=2
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)

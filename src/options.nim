@@ -8,8 +8,8 @@ const
   rows = [
     @[95,96,5,35,6, 32,33,34,97,98, 45,39,88,89,90],
     @[8,9,10,11,46, 12,13,14,7,20, 15,16,17,18,19, 36,37,38,29,63],
-    @[23,48,49,21,30, 25,50,54,55,56, 28,57,51,52,53, 58,60,93,59,94],
-    @[24,26,31,82,61, 62,80,81,83,79, 72,73,74,77,78, 75,76],
+    @[23,48,49,21,30, 25,50,100,54,55, 56,51,52,53,58, 60,93,59,94],
+    @[24,26,31,82,61, 28,57,62,80,81, 72,73,74,77,78, 75,76,83,79],
     @[22,69,85,86,27, 3,4,99,47,84, 66,67,68,64,65, 91,92,70,71,87],
     @[40,0,1,2, 41,44,42,43]]
   extraNames = [
@@ -47,7 +47,7 @@ proc hoveredSetting(x, y: float): int =
 func extraName(id: int): string =
   if id == 31: return "Show border"
   if id in 32 .. 95: return extraNames[id div 8 - 4][id mod 8]
-  if id in 96 .. 99: return ["UI scale", "Show FPS", "Discord presence", "Tablet mode"][id - 96]
+  if id in 96 .. 100: return ["UI scale", "Show FPS", "Discord presence", "Tablet mode", "Angled notes"][id - 96]
 
 proc extraValue(id: int): string =
   template onOff(b: bool): string = (if b: "On" else: "Off")
@@ -127,13 +127,14 @@ proc extraValue(id: int): string =
   of 97: onOff(pref.showFps)
   of 98: onOff(pref.discord)
   of 99: onOff(pref.tablet)
+  of 100: onOff(pref.angledNotes)
   else: ""
 
 proc adjustExtra(id, step: int): bool =
   template flip(field: untyped) = field = not field
   template rotate(field: untyped, length: int) = field = (field + step + length) mod length
   template change(field: untyped, incBy, low, high: float) =
-    field = clamp(round((field + incBy * step.float) * 1000) / 1000, low, high)
+    field = clamp(round((field + incBy * step.float) * 1_000_000) / 1_000_000, low, high)
   case id
   of 31: flip(pref.border)
   of 32: flip(pref.vsync)
@@ -218,5 +219,6 @@ proc adjustExtra(id, step: int): bool =
   of 97: flip(pref.showFps)
   of 98: flip(pref.discord)
   of 99: flip(pref.tablet)
+  of 100: flip(pref.angledNotes)
   else: return false
   true

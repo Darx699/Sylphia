@@ -29,7 +29,7 @@ type
     master*, menu*, practiceMs*: int
     hitSound*, missSound*, autoPreview*, online*, lockMouse*: bool
     spawnDistance*, fadeLength*, noteOpacity*, spinX*, spinY*, spinZ*: float
-    pushback*, spawnEffect*, halfGhost*, followGuides*: bool
+    pushback*, spawnEffect*, halfGhost*, followGuides*, angledNotes*: bool
     showHit*, showMiss*, hitAtCursor*: bool
     gridParallax*, uiParallax*, edgeDrift*: float
     trailScale*, trailOpacity*, smartTrail*, showCursor*, faceVelocity*: bool
@@ -51,7 +51,7 @@ func fresh*(name = "Player"): Profile =
     parallax: 6.5, cursorScale: 0.83, noteScale: 1, music: 65, effects: 45, world: 3,
     border: true, vsync: true, renderScale: 1, fov: 70, cameraMode: 1, uiScale: 1, discord: true,
     master: 100, menu: 40, autoPreview: true, hitSound: true, missSound: true, online: true, lockMouse: true,
-    spawnDistance: 40, fadeLength: 0.5, noteOpacity: 1, pushback: true, hitAtCursor: true,
+    spawnDistance: 40, fadeLength: 0.5, noteOpacity: 1, pushback: true, hitAtCursor: true, angledNotes: true,
     trail: true, trailScale: true, trailOpacity: true, trailTime: 0.07, trailDetail: 10,
     smartTrail: true, trailAlpha: 0.8, trailSize: 1, showCursor: true, cursorColor: 0xFFFFFF,
     trueCombo: true, showHp: true, showTimer: true, showLeft: true, showRight: true,

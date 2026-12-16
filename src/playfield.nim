@@ -9,6 +9,7 @@ var
   activeMesh = -1
   capacity = 64
   inSong: bool
+  noteAngles: seq[float32]
   tail, taper, ramp: Gd
   ribbonPath: seq[Point]
   vertices: seq[Vec]
@@ -105,7 +106,7 @@ proc cursorTint(): Ink =
   else: rgb(pref.cursorColor)
 
 proc updateRibbon() =
-  if page != playing or not pref.showCursor or not pref.trail or pref.reduced:
+  if page != playing or outro or not pref.showCursor or not pref.trail or pref.reduced:
     tail.call("hide")
     return
   let unit = fieldUnit()
@@ -121,6 +122,25 @@ proc updateRibbon() =
   tail.call("set_modulate", cursorTint().fade(pref.trailAlpha*fade))
   tail.call("set_points", packedPoints(vertices))
   tail.call("show")
+
+func ringAngle(dx, dy: float): float =
+  # Every mesh has four equivalent sides. Face the nearest edge toward
+  # the next position without turning a ring by more than 45 degrees.
+  if dx == 0 or dy == 0: return 0.0
+  let angle = arctan2(dy, dx)
+  angle - round(angle / (PI / 2)) * (PI / 2)
+
+proc prepareNoteAngles() =
+  # Work from the mirrored session coordinates once. Backwards traversal
+  # gives a whole stack the same angle and leaves the final stack upright.
+  noteAngles.setLen(if pref.angledNotes: game.notes.len else: 0)
+  if noteAngles.len == 0: return
+  noteAngles[^1] = 0
+  for i in countdown(game.notes.high - 1, 0):
+    let dx = game.notes[i+1].x - game.notes[i].x
+    let dy = game.notes[i].y - game.notes[i+1].y # Chart Y points down.
+    noteAngles[i] = if dx*dx + dy*dy < 1e-12: noteAngles[i+1]
+                    else: ringAngle(dx,dy).float32
 
 proc updateNotes() =
   let live = page in {playing, paused}
@@ -140,6 +160,7 @@ proc updateNotes() =
     backdrop.call("set_visible", custom)
   updateRibbon()
   if not live: return
+  if pref.angledNotes and noteAngles.len != game.notes.len: prepareNoteAngles()
   if activeMesh != pref.mesh:
     activeMesh = pref.mesh
     instances.call("set_mesh", meshes[activeMesh])
@@ -155,6 +176,7 @@ proc updateNotes() =
     while capacity < count: capacity*=2
     instances.call("set_instance_count", capacity)
   let colors = noteColors(pref)
+  let spinning = not pref.reduced and (pref.spinX != 0 or pref.spinY != 0 or pref.spinZ != 0)
   var index = 0
   for i, n in game.visible(look):
     let z = (n.timeUs-game.timeUs).float*pref.approach/(1e6*game.rules.speed)
@@ -168,11 +190,12 @@ proc updateNotes() =
     color.b *= intensity
     color.a = float32(pref.noteOpacity*(if pref.halfGhost: 0.2+0.8*clamp((z/pref.approach-0.06)/0.18,0.0,1.0) else: 1.0))
     let size = pref.noteScale*0.5*(if pref.spawnEffect and not pref.reduced: min(1.0,visibility*2) else: 1.0)
-    if pref.reduced or (pref.spinX == 0 and pref.spinY == 0 and pref.spinZ == 0):
+    let angle = if pref.angledNotes: noteAngles[i].float else: 0.0
+    if angle == 0 and not spinning:
       instances.call("set_instance_transform",index,transform3(n.x-1,1-n.y,-z,size))
     else:
-      let k = z/pref.approach*PI/180
-      instances.call("set_instance_transform",index,turned(n.x-1,1-n.y,-z,size,pref.spinX*k,pref.spinY*k,pref.spinZ*k))
+      let k = if spinning: z/pref.approach*PI/180 else: 0.0
+      instances.call("set_instance_transform",index,turned(n.x-1,1-n.y,-z,size,pref.spinX*k,pref.spinY*k,pref.spinZ*k+angle))
     instances.call("set_instance_color", index, color)
     inc index
     if index >= count: break
@@ -219,7 +242,7 @@ proc playfield() =
         let a = i.float*PI/4
         stroke(bx+r*cos(a),by+r*sin(a),bx+(r+7)*cos(a),by+(r+7)*sin(a),c,2)
     else: frame(bx-r,by-r,r*2,r*2,c,2)
-  if pref.showCursor:
+  if pref.showCursor and not outro:
     let radius = 15*pref.cursorScale
     disc(nx,ny,radius,cursorTint())
     if not pref.reduced and (pref.faceVelocity or pref.cursorSpin != 0):
@@ -240,7 +263,7 @@ proc playfield() =
     rawLabel(left,60+dy,chart.song.mainTitle.short(24),25,white,heavy,335)
     if pref.showTimer:
       let speed = if pref.showConfig: "     " & game.rules.speed.fmt(2) & "x" else: ""
-      label(left+1,90+dy,stamp(game.timeUs) & "  /  " & stamp(chart.song.durationUs) & speed,16,dim)
+      label(left+1,90+dy,stamp(game.timeUs) & "  /  " & stamp(max(chart.song.durationUs,audioLengthUs)) & speed,16,dim)
       box(left+1,108+dy,200,2,white.fade(0.12))
       box(left+1,108+dy,200*progress(),2,accent)
     elif pref.showConfig: label(left,90+dy,game.rules.speed.fmt(2) & "x",16,dim)
@@ -266,8 +289,13 @@ proc playfield() =
   menuSpace()
   if isReplay: center(490, 643, 300, "R E P L A Y", 16, mint)
   elif practice: center(490, 643, 300, "Practice", 16, mint)
-  if resumeIn > 0:
+  if outro:
+    button(526,575,228,48,"Skip outro   Space","outroSkip",true)
+  elif resumeIn > 0:
     center(440, 624, 400, "Resume   " & resumeIn.fmt(1), 22, white)
+  elif practiceLead > 0 or game.timeUs < 0:
+    let lead = if practiceLead > 0: practiceLead else: -game.timeUs.float/1e6/game.rules.speed
+    center(440, 610, 400, $max(1,int(ceil(lead))), 24, mint)
   elif game.skipTargetUs > game.timeUs and not isDuel and not isReplay:
     center(420, 654, 440, "Space    Skip break", 18, mint)
   if page == paused:

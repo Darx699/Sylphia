@@ -158,9 +158,9 @@ proc settingHint(id: int): string =
     "Permets à la caméra de suivre le curseur au-delà de sa limite habituelle.",
     "Permite que la cámara siga al cursor más allá de su límite habitual.")
   of 39: settingsText(
-    "Skip the 1.2-second lead-in before solo play.",
-    "Supprime le délai de 1,2 s avant une partie solo.",
-    "Omite la espera de 1,2 segundos antes de jugar en solitario.")
+    "Skip the two-second lead-in before solo play.",
+    "Supprime les deux secondes d’attente avant une partie solo.",
+    "Omite los dos segundos de espera antes de jugar en solitario.")
   of 40: settingsText(
     "Adjust all audio together. Choose your output device below.",
     "Règle le volume général. Choisis la sortie audio ci-dessous.",
@@ -178,17 +178,17 @@ proc settingHint(id: int): string =
     "Joue un son quand tu rates une note.",
     "Reproduce un sonido al fallar una nota.")
   of 44: settingsText(
-    "Play a preview automatically when you select a song.",
-    "Lance un extrait dès que tu sélectionnes un morceau.",
-    "Escucha una muestra al seleccionar una canción.")
+    "Play the full song from the beginning when you select it.",
+    "Joue le morceau en entier depuis le début dès que tu le sélectionnes.",
+    "Reproduce la canción completa desde el principio al seleccionarla.")
   of 45: settingsText(
     "Allow cover searches by artist and song, downloads, duels and optional Discord activity.",
     "Autorise la recherche de pochettes par titre et artiste, les téléchargements, les duels et Discord.",
     "Permite buscar portadas por artista y canción, descargar mapas, jugar duelos y usar Discord.")
   of 46: settingsText(
-    "Set a solo practice start in 5-second steps. Practice skips records and replays.",
-    "Avance le départ par pas de 5 s. L’entraînement ne garde ni record ni replay.",
-    "Elige el inicio en pasos de 5 s. La práctica no guarda récords ni repeticiones.")
+    "Enter mm:ss or seconds, or use ±5 s. Practice saves no records or replays.",
+    "Saisis mm:ss ou des secondes, ou utilise ±5 s. Aucun record ni replay en entraînement.",
+    "Escribe mm:ss o segundos, o usa ±5 s. La práctica no guarda récords ni repeticiones.")
   of 47: settingsText(
     "Capture the mouse in relative mode to keep movement going at screen edges.",
     "Capture la souris en mode relatif pour continuer à bouger au bord de l’écran.",
@@ -401,4 +401,8 @@ proc settingHint(id: int): string =
     "Use equal pen movement on both axes. Drag vertically to scroll lists.",
     "Utilise la même sensibilité sur les deux axes. Glisse verticalement pour défiler.",
     "Usa la misma sensibilidad en ambos ejes. Desliza verticalmente para desplazarte.")
+  of 100: settingsText(
+    "Tilt each note toward the next distinct position. Hitboxes stay the same.",
+    "Oriente chaque note vers la prochaine position différente, sans changer les zones de frappe.",
+    "Orienta cada nota hacia la siguiente posición distinta sin cambiar las zonas de impacto.")
   else: ""

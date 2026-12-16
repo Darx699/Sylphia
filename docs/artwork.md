@@ -1,6 +1,6 @@
 # Artwork and audio
 
-The game uses the supplied Sylphia logo for the Windows executable and menu. The supplied banner appears on startup and in Help. See [cover lookup](cover-lookup.md) for missing artwork and local caching.
+The supplied Sylphia icon appears on the Windows executable. The in-game header and [Discord presence](discord.md) use the transparent monochrome mark in `art/icons/logo.svg`. The supplied banner appears on startup and in Help. See [cover lookup](cover-lookup.md) for missing artwork and local caching.
 
 Sylphia uses album artwork for track identification. The bundled audio files had no embedded covers. These 700 px images came from the artists' release pages and are packaged for local use. All rights remain with the respective creators. No requests are made to Bandcamp at runtime.
 
@@ -14,6 +14,8 @@ The game keeps the original local audio edits. Covers identify the associated al
 
 The three OBJ and MTL pairs in `meshes/` are local copies from `%APPDATA%\Rhythia2\meshes`. The default `thinnersquirclemesh.obj` matches the local player selection. Redot imports the original geometry. A separate unlit shader supplies the palette and distance fade during play. The source files in the player directory remain unchanged. Review mesh rights before distribution.
 
-## Mod icons
+## Mod and radio icons
+
+The broadcast, pause, skip-back and skip-forward icons use the same Phosphor package and license as the mods.
 
 The eight SVGs in `art/icons/mods` use [Phosphor Icons Core 2.1.1](https://www.npmjs.com/package/@phosphor-icons/core/v/2.1.1) under the [MIT license](Phosphor-LICENSE.txt). Sylphia tints the duotone artwork at runtime, increases the secondary fill opacity and uses a custom crossed-out version of Pause for Disable pause.

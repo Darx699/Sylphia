@@ -1,13 +1,15 @@
 # Settings and controls
 
-Press **Ctrl+O** from the library or open the gear. Search in English or the active interface language. Search ignores case and common French and Spanish accents. Click a toggle row to switch it, or use the plus and minus controls for a value. The wheel changes the value under the cursor or moves between pages. Tab, Shift+Tab and Enter support keyboard navigation.
+Press **Ctrl+O** from the library or open the gear. Search in English or the active interface language. Search ignores case and common French and Spanish accents. Click a number to type its value. Enter accepts the change and Escape cancels it. Decimal points and commas both work. Use plus and minus for small adjustments and arrows for text choices. The wheel changes the value under the cursor or moves between pages. Tab, Shift+Tab and Enter support keyboard navigation.
+
+**Angled notes** rotates each note toward the next distinct position. Stacked notes share a direction. The final stack stays upright. This defaults on and has no effect on judgement or score.
 
 | Tab | Controls |
 |---|---|
 | General | Language, UI scale, fullscreen, borderless mode, motion, VSync, frame cap, 3D render scale, FPS counter, Discord, online access, intro and recording settings |
 | Gameplay | Speed, judgment, practice start, modifiers, energy, camera and parallax |
-| Notes | Approach speed, spawn distance, fade length, note size, mesh, palette, opacity, pushback, spawn, half ghost, guides, spin and hit or miss effects |
-| Visuals | World, custom image, independent grid and border, rainbow grid and HUD, HUD placement and individual readouts |
+| Notes | Approach speed, spawn distance, fade length, note size, mesh, palette, opacity, pushback, spawn, half ghost, angled notes, spin and hit or miss effects |
+| Visuals | World, custom image, approach guides, independent grid and border, rainbow grid and HUD, HUD placement and individual readouts |
 | Cursor | Size, colour, visibility, sensitivity, mouse mode, tablet, absolute scale, mouse capture, inversion, facing, spin, trail taper, fade, duration, detail, opacity and width |
 | Audio | Master, music, preview and effect gain, offset, hit and miss sounds, auto preview, audio output, level meter and test playback |
 | Profiles | Switch, save the current settings under a new name, delete with confirmation or import a copy of Rhythia 2 settings |

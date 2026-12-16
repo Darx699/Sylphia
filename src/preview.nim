@@ -54,17 +54,21 @@ proc updatePreview(n: Gd) =
     pairStart = time
   let beat = if pref.reduced: 0.0 else: (time-pairStart)*1.12
   let unit = clamp(pref.noteScale,0.5,1.2)*0.43
+  const xs = [-0.87,0.88,-0.65,0.78]
+  const ys = [0.55,-0.55,-0.69,0.73]
   for i in 0..<previewCount:
     let phase = i+int(beat)
     let depth = i.float - (beat-floor(beat))
-    let x = [-0.87,0.88,-0.65,0.78][phase mod 4]
-    let y = [0.55,-0.55,-0.69,0.73][phase mod 4]
+    let x = xs[phase mod xs.len]
+    let y = ys[phase mod ys.len]
+    let next = (phase+1) mod xs.len
+    let angle = if pref.angledNotes: ringAngle(xs[next]-x,ys[next]-y) else: 0.0
     let opacity = clamp((depth+1)*3,0.0,1.0)*clamp((previewCount.float-1-depth)*0.72,0.0,1.0)
     let color = rgb(pair[(previewSlot+phase) mod pair.len],opacity*max(0.35,pref.noteOpacity))
     # Keep the nearest bevel inside the frame even as it fades out.
     let z = if depth < 0: -depth*0.39 else: -depth*1.53
     let spin = if pref.reduced: 0.0 else: -z/pref.approach*PI/180
-    pairInstances.call("set_instance_transform",i,turned(x,y,z,unit,pref.spinX*spin,pref.spinY*spin,pref.spinZ*spin))
+    pairInstances.call("set_instance_transform",i,turned(x,y,z,unit,pref.spinX*spin,pref.spinY*spin,pref.spinZ*spin+angle))
     pairInstances.call("set_instance_color",i,color)
 
 proc freePreview() =

@@ -7,6 +7,7 @@ var
   streamReady*: bool
   latency: int64
   audioRunning*: bool
+  audioLengthUs*: int64
   clockUs*: int64
   stalled: float
   previous: int64
@@ -39,6 +40,11 @@ proc peakDb*(): float =
   max(mixer.call("get_bus_peak_volume_left_db",0,0).number,
       mixer.call("get_bus_peak_volume_right_db",0,0).number)
 proc setGain*(level:int) = musicNode.call("set_volume_db",volume(level))
+proc musicActive*(): bool = audioRunning and musicNode.call("is_playing").boolean
+proc musicEnded*(): bool = ended
+proc musicPosition*(): int64 =
+  if audioRunning: int64(musicNode.call("get_playback_position").number*1e6)
+  else: 0'i64
 proc stopMusic*() =
   musicNode.call("stop")
   musicNode.call("set_stream_paused", false)
@@ -66,6 +72,9 @@ proc setMusic*(data: seq[byte], ext: string) =
   let stream = singleton("ClassDB").call("class_call_static", cls, "load_from_buffer", bytes(data))
   if stream.kind == 0 or stream.call("get_length").number <= 0:
     raise newException(ValueError, "Cannot decode " & ext & " music")
+  audioLengthUs = int64(stream.call("get_length").number*1e6)
+  if cls == "AudioStreamWAV": stream.call("set_loop_mode",0)
+  else: stream.call("set_loop",false)
   musicNode.call("set_stream", stream)
   streamReady = true
 proc cue*(speed: float, level: int, leadUs: int64) =
@@ -89,7 +98,8 @@ proc advance*(dt, speed: float, offset: int): int64 =
   let incUs = int64(round(dt*speed*1e6))
   if not audioRunning:
     clockUs+=incUs
-    if not ended and clockUs+offset*1000 >= 0: seekMusic(clockUs, offset)
+    if not ended and clockUs+offset*1000 >= 0:
+      seekMusic(-offset.int64*1000,offset)
   elif not musicNode.call("is_playing").boolean:
     audioRunning = false
     ended = true

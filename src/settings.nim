@@ -15,6 +15,7 @@ proc localSetting(id: int): string =
   of 97: settingsText("Show FPS", "Afficher les IPS", "Mostrar FPS")
   of 98: settingsText("Discord presence", "Statut Discord", "Estado en Discord")
   of 99: settingsText("Tablet mode", "Mode tablette", "Modo tableta")
+  of 100: settingsText("Angled notes", "Notes inclinées", "Notas inclinadas")
   else: tr(optionName(id))
 
 proc settingTabName(index: int): string =
@@ -60,6 +61,7 @@ proc matchingSettings(): seq[int] =
         of 97: names.add " frame rate counter"
         of 98: names.add " rich presence rpc"
         of 99: names.add " stylus pen"
+        of 100: names.add " direction tilt angle next note orientation inclinaison siguiente dirección"
         else: discard
         let key = searchKey(names)
         var ok = true
@@ -72,8 +74,10 @@ proc matchingSettings(): seq[int] =
 
 proc drawSettingRow(slot, id: int) =
   let (x, y) = settingPosition(slot)
-  let value = optionValue(id)
-  let toggle = value in ["On", "Off"] and id notin [24, 25, 46, 85]
+  let spec = numberSpec(id)
+  let numeric = spec.high > 0
+  let value = if numeric: "" else: optionValue(id)
+  let toggle = not numeric and value in ["On", "Off"] and id notin [24, 25, 85]
   let over = toggle and hot(x, y, settingWidth, settingHeight, "option:" & $(id+1))
   glass(x, y, settingWidth, settingHeight, white.fade(if over: 0.118 else: 0.057), 16, if over: 25 else: 8)
   rawLabel(x+20, y+35, localSetting(id), 18, white, heavy, if toggle: 336 elif id == 25: 156 else: 258)
@@ -89,7 +93,7 @@ proc drawSettingRow(slot, id: int) =
       glass(x+350, y+8, 151, 42, white.fade(0.10))
     disc(x+286, y+29, 7, rgb(pref.cursorColor))
   elif id == 25:
-    # +/- are registered last so they retain priority over the row.
+    # Arrows are registered last so they retain priority over the row.
     let active = hot(x, y, settingWidth, settingHeight, "palette")
     glass(x+350, y+8, 151, 42, mint.fade(if active: 0.21 else: 0.08), 14, if active: 22 else: 0)
     let swatches = noteColors(pref)
@@ -101,12 +105,24 @@ proc drawSettingRow(slot, id: int) =
     else:
       paletteStrip(swatches,x+184,y+21,111,16)
       frame(x+184,y+21,111,16,white.fade(0.35))
-  button(x+304, y+8, 42, 42, "−", "option:" & $(-id-1))
-  let display = if id == 85 and edit == tintField: tintEntry.short(10) & "│"
-                elif id == 24 and pref.world >= 4: value
-                else: tr(value)
-  rawCenter(x+350, y+35, 148, display, 17, mint)
-  button(x+504, y+8, 42, 42, "+", "option:" & $(id+1))
+  button(x+304, y+8, 42, 42, if numeric: "−" else: "←", "option:" & $(-id-1))
+  if numeric:
+    let active = numberId == id
+    let pointed = hot(x+350,y+8,150,42,"number:" & $id)
+    let ink = if active and numberInvalid: peach else: mint
+    glass(x+350,y+8,150,42,ink.fade(if active: 0.18 elif pointed: 0.11 else: 0.042),13,
+      if active: 28 elif pointed: 17 else: 5)
+    if active and numberSelected: glass(x+358,y+14,134,30,ink.fade(0.19),8,0)
+    let display = if not active: numberLabel(id,spec)
+                  elif numberSelected: numberInput
+                  else: numberInput[0..<numberCaret] & "│" & numberInput[numberCaret..^1]
+    rawCenter(x+355,y+35,140,display,17,if active and not numberInvalid: white else: ink)
+  else:
+    let display = if id == 85 and edit == tintField: tintEntry.short(10) & "│"
+                  elif id == 24 and pref.world >= 4: value
+                  else: tr(value)
+    rawCenter(x+350, y+35, 148, display, 17, mint)
+  button(x+504, y+8, 42, 42, if numeric: "+" else: "→", "option:" & $(id+1))
 
 proc drawProfileSettings() =
   glass(60, 237, 564, 214, white.fade(0.055), 24, 10)
@@ -134,9 +150,9 @@ proc drawProfileSettings() =
 
 proc drawAudioPicker() =
   label(62, 602, "Audio output", 17, dim, regular, 155)
-  button(220, 574, 43, 43, "−", "audioDevice:-1")
+  button(220, 574, 43, 43, "←", "audioDevice:-1")
   rawCenter(269, 602, 411, if outputName == "Default": tr("System default") else: outputName.short(48), 16, white)
-  button(686, 574, 43, 43, "+", "audioDevice:1")
+  button(686, 574, 43, 43, "→", "audioDevice:1")
   box(752, 594, 205, 4, white.fade(0.13))
   box(752, 594, 205*audioMeter, 4, mint)
   button(978, 574, 223, 43, if previewing: "Stop" else: "Test audio", "soundCheck")
@@ -169,17 +185,30 @@ proc settingsScreen() =
       let start = targets.len
       drawSettingRow(slot, id)
       if keyboardNav and focus in start..<targets.len: pointed = id
+    if numberId >= 0 and numberId in visibleSettings: pointed = numberId
     if popover != "" or showHelp: pointed = -1
     let audioRow = (tab == 5 and not searching) or (searching and 40 in visibleSettings)
     let imageRow = (tab == 3 and not searching) or (searching and 24 in visibleSettings)
     if pointed >= 0:
       let pos = settingPosition(visibleSettings.find(pointed))
-      glass(pos.x+6, pos.y+15, 3, 28, mint, 1, 0)
+      let invalid = pointed == numberId and numberInvalid
+      let ink = if invalid: peach else: mint
+      var hintText = settingHint(pointed)
+      if pointed == numberId:
+        hintText = numberRange(pointed)
+        if invalid:
+          hintText = settingsText("Enter a value in range", "Saisis une valeur valide", "Introduce un valor válido") &
+            "   ·   " & hintText
+        else:
+          hintText.add settingsText("   ·   Enter to apply   ·   Esc to cancel",
+            "   ·   Entrée pour valider   ·   Échap pour annuler",
+            "   ·   Intro para aplicar   ·   Esc para cancelar")
+      glass(pos.x+6, pos.y+15, 3, 28, ink, 1, 0)
       # Use the empty fifth row on Audio. A full search page has space beside Back.
       if audioRow and visibleSettings.len > 8:
-        rawLabel(292, 675, settingHint(pointed), 16, mint, regular, if last > 0: 480 else: 909)
+        rawLabel(292, 675, hintText, 16, ink, regular, if last > 0: 480 else: 909)
       else:
-        rawLabel(61, if audioRow: 541 else: 604, settingHint(pointed), 18, mint, regular,
+        rawLabel(61, if audioRow: 541 else: 604, hintText, 18, ink, regular,
           if imageRow: 889 else: 1140)
     if ids.len == 0:
       rawCenter(60, 363, 1142, settingsText("No matching settings", "Aucun réglage trouvé",

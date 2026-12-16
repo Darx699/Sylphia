@@ -10,7 +10,6 @@ const
         "Cursor size", "Approach rate"],
     ["World", "Palette", "Show grid", "Cursor trail", "Approach guides", "Parallax", "Note mesh", ""]]
 var
-  held: string
   heldSince: float
   pointerHold: bool
 proc holdDuration():float = (if held=="retry":0.55 else:0.85)
@@ -24,7 +23,9 @@ proc releaseHold(cmd:string) =
   held=""
   if cmd=="leave" and page==playing and not pointerHold and not isDuel and (not pref.noPause or isReplay):
     pauseGame()
+proc checkNumberFocus(n:Gd)
 proc tickHold(n:Gd) =
+  checkNumberFocus(n)
   if held.len==0: return
   if page notin {playing,paused} or (not headless and "--verify" notin args and not n.call("get_window").call("has_focus").boolean):
     held=""
@@ -72,15 +73,21 @@ proc optionValue(id: int): string =
   of 29: pref.parallax.fmt(1)
   of 30: ["Thin squircle", "Squircle", "Square"][pref.mesh]
   else: extraValue(id)
+proc optionChanged(id: int) =
+  if id == 1: fx(0, pref.effects)
+  if id in [32,33,34,35,40,95,96]: setMode()
+  if id == 40: setGain(if previewing: pref.menu else: pref.music)
+  if id == 41 and previewing: setGain(pref.menu)
+  dirty()
+  tellPeer()
+
 proc adjust(id, step: int) =
   template r: untyped = pref.rules
   template toggle(x: untyped) = x = not x
-  template shift(x: untyped, v, lo, hi: float) = x = clamp(round((x+step.float*v)*100)/100, lo, hi)
+  template shift(x: untyped, v, lo, hi: float) = x = clamp(round((x+step.float*v)*1e6)/1e6, lo, hi)
   case id
   of 0: pref.music = clamp(pref.music+step*5, 0, 100)
-  of 1:
-    pref.effects = clamp(pref.effects+step*5, 0, 100)
-    fx(0, pref.effects)
+  of 1: pref.effects = clamp(pref.effects+step*5, 0, 100)
   of 2: pref.offset = clamp(pref.offset+step*5, -2000, 2000)
   of 3: shift(pref.sensitivity, 0.05, 0.01, 10)
   of 4: toggle(pref.absolute)
@@ -130,15 +137,14 @@ proc adjust(id, step: int) =
   of 29: shift(pref.parallax, 0.5, 0, 50)
   of 30: pref.mesh = (pref.mesh + step + 3) mod 3
   else:
-    if not adjustExtra(id,step): return
+    # Recording modes are stored in descending frequency order.
+    if not adjustExtra(id,if id == 89: -step else: step): return
     if not pref.online:
       if connected: disconnect()
       cancelCatalog()
-    if id in [32,33,34,35,40,95,96]: setMode()
-    if id == 40: setGain(if previewing: pref.menu else: pref.music)
-  if id == 41 and previewing: setGain(pref.menu)
-  dirty()
-  tellPeer()
+  optionChanged(id)
+include numeric
+
 proc applyProfile(i: int) =
   data.selected = i
   refreshWorld()
@@ -149,6 +155,7 @@ proc applyProfile(i: int) =
   setMode()
   persist()
 proc dropped(paths: seq[string]) =
+  finishNumber(blur=true)
   if popover == "palette":
     dropColors(paths)
     return
@@ -157,7 +164,7 @@ proc dropped(paths: seq[string]) =
     dirty()
     return
   if page notin {libraryPage, tapesPage, importPage} or connected or loading notin {idleLoad,previewLoad} or copying: return
-  if loading == previewLoad: cancelPending()
+  if loading == previewLoad and not radio: cancelPending()
   if paths.len == 1 and dirExists(paths[0]) and not fileExists(paths[0]/"meta.json"):
     openImport(paths[0])
     return
@@ -181,6 +188,9 @@ include resetsettings
 
 proc action(cmd: string) =
   if cmd == "": return
+  if numberId >= 0:
+    if cmd == "number:" & $numberId: return
+    finishNumber(blur=true)
   if cmd != "resetTab": resetTab = -1
   if copying:
     if cmd in ["stopCopy","back"]: cancelCopy()
@@ -189,8 +199,7 @@ proc action(cmd: string) =
     pickerAction(cmd)
     return
   if popover != "" and cmd notin ["sort", "filter", "favOnly"]: popover = ""
-  if loading == previewLoad: cancelPending()
-  if loading != idleLoad:
+  if loading notin {idleLoad,previewLoad}:
     if cmd in ["back", "cancelLoad"]: cancelPending()
     return
   if net.locked and cmd notin ["disconnect", "back", "leave"] and page != results: return
@@ -226,7 +235,9 @@ proc action(cmd: string) =
       dirty()
       fx(0,pref.effects)
     of "soundCheck":
-      if previewing: endPreview()
+      if radio: stopRadio()
+      elif loading == previewLoad: cancelPending()
+      elif previewing: endPreview()
       elif pref.master == 0 or pref.menu == 0: report("Raise master and preview volume to hear this test.")
       elif builtins.len > 0: request(builtins[0],previewLoad)
     of "image":
@@ -276,6 +287,7 @@ proc action(cmd: string) =
       settingsPage = 0
       endPreview()
       tab = i
+    of "number": beginNumber(i)
     of "option": adjust(abs(i)-1, if i < 0: -1 else: 1)
     of "setprofile":
       if not connected: applyProfile((data.selected+1) mod data.profiles.len)
@@ -349,9 +361,39 @@ proc action(cmd: string) =
       endPreview()
       refreshWorld()
       scan()
+    of "radio":
+      if not radio: startRadio()
+      if radio:
+        popover = "radio"
+        focus = -1
+    of "radioStop": stopRadio()
+    of "radioPause", "radioNext", "radioPrev", "radioShuffle", "radioSeek":
+      if not radio: return
+      popover = "radio"
+      case cmd
+      of "radioPause": toggleRadioPause()
+      of "radioNext": radioStep(1)
+      of "radioPrev": radioStep(-1)
+      of "radioShuffle":
+        radioShuffle = not radioShuffle
+        arrangeTracks()
+      of "radioSeek":
+        if previewing and audioLengthUs > 0:
+          seekMusic(int64(clamp((pointerX-642)/348,0.0,0.9999)*audioLengthUs.float),0)
+          if radioPaused: hold(true)
+      else: discard
+    of "outroSkip":
+      if page == playing and outro: finish()
     of "preview":
-      if previewing: endPreview()
-      elif matchesIdx.len > 0: request(current, previewLoad)
+      if connected or matchesIdx.len == 0: return
+      previewAt = 0
+      lastPreview = current.fingerprint
+      if radio:
+        if radioSong.fingerprint == current.fingerprint: toggleRadioPause()
+        else: startRadio()
+      elif loading == previewLoad: cancelPending()
+      elif previewing: endPreview()
+      else: request(current, previewLoad)
     of "folder": singleton("OS").call("shell_open", userDir/"maps")
     of "queue":
       if matchesIdx.len > 0 and queue.len < 100:
@@ -364,6 +406,7 @@ proc action(cmd: string) =
       else: startSolo()
     of "ip": edit = ipField
     of "host", "join":
+      if radio: stopRadio()
       disconnect()
       net = if cmd == "host": hostPeer(pref.name) else: joinPeer(pref.name, address)
       tellPeer()
@@ -424,6 +467,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
   if code == 4194342:
     adjust(5, 1)
     return
+  if numberKey(code, unicode, ctrl): return
   if edit != inactive:
     if code in [enterKey, escKey, 4194306]:
       let was = edit
@@ -449,9 +493,14 @@ proc key(code, unicode: int, shift, ctrl: bool) =
     if page == catalogPage and edit == catalogField: entryStart=0
     return
   if page == playing:
-    if code == escKey:
+    if outro:
+      if code in [32,enterKey,escKey]: finish()
+    elif code == escKey:
       beginHold("leave")
     elif code == 82 and not isDuel: beginHold("retry")
+    elif code == 32 and practiceLead > 0:
+      practiceLead = 0
+      seekMusic(practiceTarget,pref.offset)
     elif code == 32 and not isReplay and not isDuel and game.skipTargetUs > game.timeUs:
       seekMusic(game.skipTargetUs, pref.offset)
     return
@@ -482,6 +531,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
     of enterKey, 32: action("play")
     of 70: action("favorite")
     of 80: action("preview")
+    of 66: action("radio")
     of 81: action("queue")
     of 82: action("random")
     of 47: action("search")
@@ -501,6 +551,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       else: leavePlay()
   elif page == duelPage and code == enterKey: action("ready")
 proc scrollList(step:int) =
+  finishNumber(blur=true)
   case page
   of libraryPage:
     if matchesIdx.len > 0:
@@ -546,11 +597,12 @@ proc listGesture(kind:string,e:Gd):bool =
 
 proc input(n, e: Gd) =
   if not initialized: return
+  lastInteraction = time
   let kind = $e.call("get_class")
   if kind == "InputEventKey":
     let code = e.call("get_keycode").integer
     if e.call("is_pressed").boolean:
-      if edit != inactive or not e.call("is_echo").boolean:
+      if edit != inactive or numberId >= 0 or not e.call("is_echo").boolean:
         key(code, e.call("get_unicode").integer, e.call("is_shift_pressed").boolean, e.call(
             "is_ctrl_pressed").boolean)
     elif not pointerHold:
@@ -575,13 +627,17 @@ proc input(n, e: Gd) =
     if e.call("get_device").integer == -1: return
     if touch and e.call("get_index").integer != 0: return
     let p = e.call("get_position").point
-    let scale = if page==playing: 1.0 else: menuScale
+    let scale = if page==playing and not outro: 1.0 else: menuScale
     pointerX = 640+(p.x.float-viewW/2)/scale
     pointerY = 360+(p.y.float-viewH/2)/scale
     if pointerHold and kind in ["InputEventMouseButton","InputEventScreenTouch"] and not e.call("is_pressed").boolean:
       held = ""
       pointerHold = false
     keyboardNav = false
+    if numberId >= 0 and kind in ["InputEventMouseButton","InputEventScreenTouch"] and e.call("is_pressed").boolean:
+      let same = (touch or e.call("get_button_index").integer == 1) and focus in 0..<targets.len and
+        targets[focus].action == "number:" & $numberId and targets[focus].contains(pointerX,pointerY)
+      if not same: finishNumber(blur=true)
     if listGesture(kind,e): return
     if popover == "palette":
       if kind in ["InputEventMouseButton","InputEventScreenTouch"] and not e.call("is_pressed").boolean:
@@ -592,7 +648,7 @@ proc input(n, e: Gd) =
           dragging = ""
         else: pickerDrag(dragging)
         return
-    if page == playing:
+    if page == playing and not outro:
       if isReplay: return
       if touch or pref.tablet or pref.absolute:
         if touch:
@@ -623,7 +679,7 @@ proc input(n, e: Gd) =
         let step = if buttonId == 4: -1 else: 1
         if page == libraryPage and not showHelp and popover == "": navigate(step)
         if page in {tapesPage,catalogPage,importPage} and popover == "" and not showHelp: scrollList(step)
-        if page == configPage and not showHelp:
+        if page == configPage and not showHelp and popover == "":
           let id = hoveredSetting(pointerX,pointerY)
           if id>=0 and (id==46 or optionValue(id) notin ["On","Off"]): adjust(id,-step)
           else: settingsPage = max(0,settingsPage+step)
