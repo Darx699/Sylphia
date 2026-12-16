@@ -9,7 +9,7 @@ import importer, migration, catalog, worlds, prepare
 type
   LoadMode = enum idleLoad, soloLoad, queueLoad, tapeLoad, duelLoad, previewLoad
   Page = enum libraryPage, duelPage, tapesPage, configPage, catalogPage, playing, paused, results, importPage
-  Field = enum inactive, searchField, ipField, nameField, tintField, settingField
+  Field = enum inactive, searchField, ipField, nameField, tintField, settingField, catalogField
 
   Flash = tuple[x,y,born:float, hit:bool]
   Summary = object
@@ -19,7 +19,13 @@ var
   loading: LoadMode
   outputName: string
   audioMeter: float
-  settingsQuery: string
+  settingsQuery, catalogQuery: string
+  resetTab = -1
+  resetUntil, transitionAt, transitionLength: float
+  previousPage: Gd
+  pageDrag, dragged, penContact: bool
+  pendingTap: string
+  dragY, lastPenAt, lastAbsoluteAt: float
   settingsPage: int
   viewW = 1280.0
   viewH = 720.0
@@ -99,13 +105,38 @@ proc setMode() =
     singleton("Engine").call("set_max_fps",pref.targetFps)
   canvas.canvas.call("get_viewport").call("set_scaling_3d_scale",pref.renderScale)
 proc fieldUnit():float = 360.0/tan(pref.fov*PI/360.0)/3.75
+proc transitionTo(next: Page) =
+  reset previousPage
+  if headless or pref.reduced or screenFrame < 1 or "--verify" in args or next == page or
+      (page in {playing,paused} and next in {playing,paused}) or
+      (next == playing and (pref.disableIntro or practice or isDuel)): return
+  # Capture only at page boundaries, never during chart playback.
+  try:
+    let img = canvas.canvas.call("get_viewport").call("get_texture").call("get_image")
+    if img.kind == 0 or img.call("is_empty").boolean: return
+    previousPage = singleton("ClassDB").call("class_call_static", "ImageTexture","create_from_image",img)
+    transitionAt = time
+    transitionLength = if next == results: 0.32 elif next in {playing,libraryPage}: 0.24 else: 0.17
+  except CatchableError: reset previousPage
+
+proc pointerMode(): int =
+  if page != playing or isReplay: 0
+  elif pref.tablet or pref.absolute or not pref.lockMouse: 1
+  else: 2
+
 proc changePage(next: Page) =
+  transitionTo(next)
   endPreview()
   cancelPending()
   page = next
   if next == configPage:
     settingsQuery.setLen(0)
     settingsPage = 0
+  resetTab = -1
+  pageDrag = false
+  penContact = false
+  lastPenAt = -1
+  lastAbsoluteAt = -1
   screenFrame = 0
   focus = -1
   edit = inactive
@@ -114,8 +145,11 @@ proc changePage(next: Page) =
   popover = ""
   showHelp = false
   confirmDelete = false
-  let mode = if page != playing or isReplay: 0 elif pref.tablet or pref.absolute or not pref.lockMouse: 1 else: 2
-  if mode == 2: captureAt = time
+  let mode = pointerMode()
+  if page == playing:
+    captureAt = time
+    path.clear()
+    if mode == 1: singleton("Input").call("set_mouse_mode",0)
   singleton("Input").call("set_mouse_mode", mode)
 proc tellPeer() =
   if songs.len != 0: net.selectMap(current.title, current.fingerprint, pref.rules.rulesKey)
@@ -342,6 +376,38 @@ proc clampCursor() =
   let r = if game.rules.hardRock: 1.96875 else: 1.36875
   cx = clamp(cx, 1-r, 1+r)
   cy = clamp(cy, 1-r, 1+r)
+
+proc aimAbsolute(dx,dy: float) =
+  # A square active area preserves the aspect of circles on ultrawide displays.
+  let unit = if pref.tablet: min(viewW,viewH)/3 else: fieldUnit()
+  let gain = pref.absoluteScale/unit
+  cx = 1+dx*gain
+  cy = 1+dy*gain*(if pref.invertMouse: -1 else: 1)
+  clampCursor()
+  path.sample(cx,cy,tickSeconds())
+
+proc syncPointer(n: Gd) =
+  if headless or isReplay or "--verify" in args: return
+  if not n.call("get_window").call("has_focus").boolean:
+    penContact = false
+    return
+  let inp = singleton("Input")
+  let mode = pointerMode()
+  if inp.call("get_mouse_mode").integer != mode:
+    inp.call("set_mouse_mode",mode)
+    captureAt = time
+    path.clear()
+  if not (pref.tablet or pref.absolute) or penContact or time-lastPenAt < 0.06 or
+      time-lastAbsoluteAt < 0.06: return
+  # Read the desktop cursor for absolute drivers which only deliver a new
+  # position after refocus. Convert client pixels into the same units as input.
+  let ds = singleton("DisplayServer")
+  let p = ds.call("mouse_get_position").pixelPosition
+  let origin = ds.call("window_get_position").pixelPosition
+  let size = ds.call("window_get_size").pixelPosition
+  if size.x > 0 and size.y > 0:
+    aimAbsolute(((p.x-origin.x)/size.x-0.5)*viewW,((p.y-origin.y)/size.y-0.5)*viewH)
+
 proc stepGame(dt: float) =
   if resumeIn > 0:
     resumeIn-=dt

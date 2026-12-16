@@ -51,7 +51,8 @@ proc initNotes(root: Gd) =
   root.call("add_child", renderer)
   tail = create("Line2D")
   tail.call("set_antialiased",true)
-  tail.call("set_joint_mode",0)
+  tail.call("set_joint_mode",2) # round sharp reversals instead of forming spikes
+  tail.call("set_end_cap_mode",2)
   tail.call("set_round_precision",6)
   tail.call("set_z_index",-1)
   tail.call("set_default_color", rgb(0xffffff))
@@ -79,7 +80,14 @@ proc cameraAngle():float = 360/PI*arctan(tan(pref.fov*PI/360)*viewH/720)
 include layout
 
 proc parallax(): float =
-  pref.cameraFactor((max(abs(cx-1),abs(cy-1))-0.85).clamp(0,1))
+  let reach = max(abs(cx-1),abs(cy-1))
+  result = pref.cameraFactor(clamp(reach-0.85,0.0,1.0))
+  if result < 0 and reach > 0:
+    # Reverse motion adds to outward cursor travel. Limit the displacement
+    # at the viewport margin, without changing judgment coordinates.
+    let margin = min(viewW,viewH)*0.5-15*pref.cursorScale-3
+    let spare = max(0.0,margin/fieldUnit()/reach-1)
+    result = max(result,-spare)
 
 func cycle(t:float): Ink =
   result = rgb(0xffffff)
@@ -90,7 +98,9 @@ func cycle(t:float): Ink =
 proc cursorTint(): Ink =
   case pref.cursorMode
   of 1: cycle(time*2.7)
-  of 2: rgb(noteColors(pref)[game.first mod 2])
+  of 2:
+    let colors = noteColors(pref)
+    rgb(colors[game.first mod colors.len])
   of 3: [white,mint,lilac,yellow][clamp(game.level-1,0,3)]
   else: rgb(pref.cursorColor)
 
@@ -144,15 +154,14 @@ proc updateNotes() =
   if count > capacity:
     while capacity < count: capacity*=2
     instances.call("set_instance_count", capacity)
-  let pair = noteColors(pref)
-  let colors = [rgb(pair[0]), rgb(pair[1])]
+  let colors = noteColors(pref)
   var index = 0
   for i, n in game.visible(look):
     let z = (n.timeUs-game.timeUs).float*pref.approach/(1e6*game.rules.speed)
     if z < (if pref.pushback: -3.55 else: -0.1): continue
     let visibility = if pref.fadeLength == 0: 1.0 else:
       clamp((pref.spawnDistance-z)/(pref.spawnDistance*pref.fadeLength),0.0,1.0)
-    var color = colors[i mod 2]
+    var color = rgb(colors[i mod colors.len])
     let intensity = float32(0.13+visibility*0.87)
     color.r *= intensity
     color.g *= intensity

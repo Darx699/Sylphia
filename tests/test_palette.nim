@@ -20,15 +20,15 @@ suite "Palette and camera":
       check not d.setHex(bad)
       check d.colors == builtInPairs[2]
     check d.setHex(" #00ff83 ")
-    check d.selection == customPalette and d.colors == [0xffbf55,0x00ff83]
+    check d.selection == customPalette and d.colors == @[0xffbf55,0x00ff83]
     check p.noteColors == builtInPairs[2]
     d.selectSlot(0)
     check d.setHex("061050")
     d.apply(p)
-    check p.noteColors == [0x061050,0x00ff83]
+    check p.noteColors == @[0x061050,0x00ff83]
     p.palette = 1
     check p.noteColors == builtInPairs[1]
-    check p.customPair == [0x061050,0x00ff83]
+    check p.customPair == @[0x061050,0x00ff83]
     p.customPair[1] = -1
     check not p.valid
     p.customPair[1] = 0x1000000
@@ -50,7 +50,7 @@ suite "Palette and camera":
     check d.profiles[0] == p
     p.name = "New"
     p.palette = customPalette
-    p.customPair = [0x000000,0xFFFFFF]
+    p.customPair = @[0x000000,0xFFFFFF]
     p.cameraMode = reverseLock
     d.profiles.add(p)
     d.selected = 1
@@ -58,9 +58,9 @@ suite "Palette and camera":
     let saved = loadData(path)
     check saved == d
     check saved.profiles[0].noteColors == builtInPairs[1]
-    check saved.profiles[1].noteColors == [0,0xFFFFFF]
+    check saved.profiles[1].noteColors == @[0,0xFFFFFF]
 
-  test "reverse lock mirrors half lock including edge drift and respects stationary modes":
+  test "reverse lock works in all input modes and respects reduced motion":
     var p = fresh()
     p.edgeDrift = 5
     let amount = p.cameraFactor(0.65)
@@ -72,10 +72,10 @@ suite "Palette and camera":
     p.cameraUnlocked = true
     check p.cameraFactor(0) == -1.25
     p.absolute = true
-    check p.cameraFactor(1) == 0
+    check p.cameraFactor(0) == -1.25
     p.absolute = false
     p.tablet = true
-    check p.cameraFactor(1) == 0
+    check p.cameraFactor(0) == -1.25
     p.tablet = false
     p.reduced = true
     check p.cameraFactor(1) == 0

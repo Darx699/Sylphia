@@ -6,7 +6,9 @@ The game uses [Discord's desktop RPC protocol](https://docs.discord.com/develope
 
 ## Application identity
 
-The default public Discord application ID is 1346947564112707614, inherited from the local project's discord.gd. Discord may display the original registered name. For a separate Sylphia identity, register a Discord application and set the environment variable SYLPHIA_DISCORD_APP_ID to its public application ID before launch. The client uses no token or application secret.
+Sylphia connects to application **1346947564112707614**. It sets the details line to **Sylphia** and asks Discord to display that line in the member list. The state shows the page or play mode and current song, with an elapsed timer for each activity. Older clients that reject the display option receive a simpler activity. The client uses no token or application secret.
+
+Discord controls the registered title and icon on the activity card. This build uses the artwork associated with the application in Discord. The Windows icon and splash screen are packaged separately and are never uploaded.
 
 ## Verification
 

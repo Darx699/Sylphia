@@ -14,13 +14,17 @@ Press **Ctrl+O** from the library or open the gear. Search in English or the act
 
 **Profiles** saves edits automatically. A new named profile starts with your active preferences and favourites. It has separate scores. The original record stays intact. The optional [Rhythia 2 importer](migration.md) reads the old installation.
 
+Use **Reset tab** and confirm within three seconds to restore all pages of that category. Imported assets, saved colour sets, scores, favourites and profile names stay intact. The button appears on each of the six settings tabs. Search and profile management span multiple categories and do not have a reset action.
+
 ## Colour and camera
 
-Hover over a row or use Tab to see its explanation at the bottom. In **Notes → Palette**, click the palette name or the colour samples. Select either note colour, then drag the hue strip and the saturation and brightness square. Use the arrow keys on a focused control for small adjustments. The HEX field accepts six hexadecimal digits, including pasted values with a leading #. Swap reverses the order.
+Hover over a row or use Tab to see its explanation at the bottom. In **Notes → Palette**, click the palette name or the colour samples. Add, remove or select a colour, then drag the hue strip and the saturation and brightness square. The HEX field accepts six hexadecimal digits, including pasted values with a leading #. Ctrl + Left or Right moves the selected colour in the sequence.
 
-The preview animates the selected mesh with the two alternating colours. Reduced motion holds it still. The preview limits extreme note sizes and keeps very transparent notes visible for editing. **Apply** stores your custom pair on this profile. **Cancel** discards the draft. The three built-in pairs remain available. The cursor's Note colour mode follows the active pair.
+Drop one Rhythia or SS+ colour file onto the open picker. The supported extensions are .txt, .colorset, .hex and .palette. Separate hex colours with commas, spaces or line breaks. An M token mirrors the interior of a gradient. The maximum is 4,096 colours after expansion and 256 KiB per file. **Apply** saves this profile’s custom set. **Cancel** discards the draft. Selecting a built-in palette keeps the custom set available.
 
-In **Gameplay → Camera mode**, Reverse lock moves the camera opposite the cursor at the Half lock strength. Parallax adjusts that strength. Absolute mode, tablet mode and reduced motion keep the camera fixed. Search for “reverse lock” to jump to the setting.
+The preview animates the selected mesh with the sequence of colours. Reduced motion holds it still. The preview limits extreme note sizes and keeps very transparent notes visible for editing. The cursor’s Note colour mode follows the active set.
+
+In **Gameplay → Camera mode**, Reverse lock moves the camera opposite the cursor at the Half lock strength. Parallax adjusts that strength. Reverse motion is limited near the viewport edge. Absolute and tablet input respect the selected camera. Reduced motion keeps the camera fixed and skips menu transitions.
 
 ## Modifiers
 
@@ -28,7 +32,7 @@ Press **M** from the library. Hover or tab through modifiers to see which are ac
 
 ## Input and display
 
-Tablet mode accepts absolute screen coordinates from Windows pen input, touch or a tablet driver such as OpenTabletDriver in absolute mode. Map the driver to the game display. Fullscreen avoids mapping unused desktop space. Adjust **Absolute scale** to change the active area. Native pressure or tilt features and installing drivers are outside this build.
+Tablet mode accepts Windows pen input, touch and absolute tablet drivers such as OpenTabletDriver. Map the driver to the game display. The client centres a square active area on that display for equal movement on both axes. Adjust **Absolute scale** to change the active area. Drag up or down on lists to scroll. A tap selects the item when you lift the pen.
 
 The default cursor is a solid white circle. Select its colour value to enter a six-digit RGB code. The ribbon follows unaccumulated input with millisecond timestamps, bounded cubic interpolation and a 70 ms default lifespan. Smart trail caps visible length at 162 design pixels. Neither interpolation nor the ribbon changes judgment coordinates. Reduced motion suppresses the trail, optional effects and parallax. Replay trails depend on recorded cursor samples.
 
@@ -40,4 +44,4 @@ Use **Audio → Test audio** to play a sample. The meter shows the game's output
 
 ## Compatibility
 
-The settings baseline is the local Redot 26.2 client. There are 100 adjustable rows plus device selection, image import and profile actions. Spawn-ahead time is derived from approach rate, speed and spawn distance. Volume is a percentage up to unity gain. The interface offers English, French and Spanish. Each profile has one custom colour pair in addition to the shipped palettes. Meshes and effects use the shipped choices. Legacy executable scenes, external shader packs and Godot 3 experimental options are outside this build.
+The settings baseline is the local Redot 26.2 client. There are 100 adjustable rows plus device selection, image import and profile actions. Spawn-ahead time is derived from approach rate, speed and spawn distance. Volume is a percentage up to unity gain. The interface offers English, French and Spanish. Each profile has one custom colour set in addition to the shipped palettes. Meshes and effects use the shipped choices. Legacy executable scenes, external shader packs and Godot 3 experimental options are outside this build.

@@ -1,19 +1,15 @@
 ## Local Discord desktop IPC for the Windows client. No remote endpoint or token.
 ## The game calls updatePresence periodically on its main thread.
-import std/[json, monotimes, os, strutils]
+import std/[json, monotimes, os, strutils, times]
 from std/unicode import runes, add, validateUtf8
 when defined(windows):
   import std/winlean as win
 
 const
-  inheritedId = "1346947564112707614"
+  sylphiaId = "1346947564112707614"
   frameLimit = 65536
   backoff = 15000'i64
   minChange = 4000'i64
-
-proc appId(): string =
-  let id = getEnv("SYLPHIA_DISCORD_APP_ID", inheritedId)
-  if id.len in 16..20 and id.allCharsInSet(Digits): return id
 
 proc displayText(s: string): string =
   for r in s.runes:
@@ -63,6 +59,9 @@ when defined(windows):
     retry, deadline, nextSend: int64
     input, previous, pending: string
     serial: int
+    started: int64
+    activityKey: string
+    basic: bool
   var rpc: Session
 
   proc send(s: Session, value: string): bool =
@@ -123,7 +122,15 @@ when defined(windows):
         let msg = parseJson(payload)
         if msg.kind != JObject: return false
         let evt = msg{"evt"}.getStr()
-        if evt == "ERROR": return false
+        if evt == "ERROR":
+          # Older desktop clients can reject the optional status display field.
+          if s.ready and not s.basic and msg{"nonce"}.getStr() == s.pending:
+            s.basic = true
+            s.pending = ""
+            s.deadline = 0
+            s.previous = ""
+            continue
+          return false
         if not s.ready:
           if evt != "READY" or msg{"cmd"}.getStr() != "DISPATCH": return false
           s.ready = true
@@ -143,7 +150,13 @@ when defined(windows):
         s.resetPipe(now+backoff)
         return
       if not s.ready or now < s.nextSend or s.pending.len > 0: return
-      let activity = %*{"type":0,"details":displayText(details),"state":displayText(state)}
+      let key = displayText(details) & "\n" & displayText(state)
+      if key != s.activityKey:
+        s.started = getTime().toUnix
+        s.activityKey = key
+      let activity = %*{"type":0,"details":displayText(details),"state":displayText(state),
+                         "timestamps":{"start":s.started}}
+      if not s.basic: activity["status_display_type"] = %2
       let body = $activity
       if body == s.previous: return
       if not s.requestActivity(activity):
@@ -169,8 +182,6 @@ proc updatePresence*(enabled:bool, details,state:string) =
     if rpc.pipe == 0:
       if now < rpc.retry: return
       rpc.retry = now+backoff
-      let id = appId()
-      if id == "": return
       for i in 0..9:
-        if rpc.connectPipe(r"\\?\pipe\discord-ipc-" & $i,id,now): break
+        if rpc.connectPipe(r"\\?\pipe\discord-ipc-" & $i,sylphiaId,now): break
     if rpc.pipe != 0: rpc.service(details,state,now)

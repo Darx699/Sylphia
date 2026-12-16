@@ -6,8 +6,10 @@ var
   covers: Table[string, Gd]
   coverOrder: seq[string]
   coverKey: string
-  coverTime, transitionStart: float
-  pendingCover: bool
+  transitionStart: float
+  coversOnline: bool
+  coverAttempts: Table[string,float]
+  requestedRows: array[5, string] # selected song, then the four visible rows
 
 proc texture(data: seq[byte], thumb = false): Gd =
   let ext = if data.validBmp: "bmp" else: data.imageFormat
@@ -61,6 +63,11 @@ proc setAlbum(next: Gd, animate: bool) =
   material.call("set_shader_parameter", "album", cover)
   transitionStart = if animate: time else: time-1.0
 proc freeAlbums() =
+  stopAlbums()
+  coverAttempts.clear()
+  reset requestedRows
+  reset coverOrder
+  reset coverKey
   reset blank
   reset surface
   reset backgroundLayer
@@ -81,26 +88,68 @@ proc registerJackets() =
     if slot > 0: covers[s.fingerprint] = jackets[slot]
   setAlbum(if songs.len > 0: current.trackCover else: jackets[0], false)
 
+proc requestJacket(s: Song, slot: int) =
+  let key = s.fingerprint
+  if key.len == 0: return
+  let changed = requestedRows[slot] != key
+  if changed: requestedRows[slot] = key
+  if key in covers:
+    if changed:
+      let i = coverOrder.find(key)
+      if i >= 0:
+        coverOrder.delete(i)
+        coverOrder.add key
+    return
+  # Promote a newly selected song over older prefetches immediately. A
+  # short retry window also covers jobs displaced during rapid scrolling.
+  if not (slot == 0 and changed) and time < coverAttempts.getOrDefault(key): return
+  if coverAttempts.len >= 4096: coverAttempts.clear()
+  coverAttempts[key] = time+3
+  requestAlbum(s,userDir,coversOnline,priority=slot==0)
+
+proc receiveJacket() =
+  # Keep large image uploads off gameplay frames. Decode at most one per tick.
+  var ready: AlbumResult
+  if not takeAlbum(ready): return
+  let key = ready.fingerprint
+  let next = texture(ready.data,true)
+  if next.kind == 0:
+    coverAttempts[key] = if ready.localOnly and coversOnline: 0.0 else: time+600
+    return
+  coverAttempts.del(key)
+  if key notin covers:
+    if coverOrder.len >= 16:
+      # Never evict a visible thumbnail to display a late offscreen result.
+      for i,old in coverOrder:
+        if old notin requestedRows:
+          covers.del(old)
+          coverOrder.delete(i)
+          break
+    coverOrder.add key
+  covers[key] = next
+  if key == coverKey: setAlbum(next,not pref.reduced)
+
 proc checkCover() =
   let playingTrack = page in {playing, paused, results}
   let s = if playingTrack: chart.song elif songs.len != 0: current else: Song()
+  let allow = pref.online and "--verify" notin args
+  if coversOnline != allow:
+    coversOnline = allow
+    setAlbumOnline(allow)
+    coverAttempts.clear()
   if coverKey != s.fingerprint:
-    let animate = coverKey != "" and not pref.reduced
+    let animate = coverKey != "" and not pref.reduced and s.fingerprint in covers
     coverKey = s.fingerprint
-    pendingCover = coverKey notin covers and s.mayHaveAlbum
-    coverTime = time+0.12
-    if not pendingCover: setAlbum(covers.getOrDefault(coverKey, jackets[0]), animate)
-  if pendingCover and time >= coverTime and page != playing:
-    pendingCover = false
-    var next = texture(s.albumCover(), true)
-    if next.kind == 0: next = jackets[0]
-    if coverOrder.len >= 8:
-      covers.del(coverOrder[0])
-      coverOrder.delete(0)
-    covers[coverKey] = next
-    coverOrder.add coverKey
-    setAlbum(next, not pref.reduced)
-  let t = clamp((time-transitionStart)/0.38, 0.0, 1.0)
+    # Never leave the previous song on screen during an asynchronous read.
+    setAlbum(covers.getOrDefault(coverKey,jackets[0]),animate)
+  if page != playing:
+    requestJacket(s,0)
+    if page == libraryPage:
+      for i in scroll..<min(matchesIdx.len,scroll+4):
+        let id = matchesIdx[i]
+        if id != selected: requestJacket(songs[id],1+i-scroll)
+    receiveJacket()
+  let t = clamp((time-transitionStart)/0.16, 0.0, 1.0)
   material.call("set_shader_parameter", "blend_amount", t*t*(3-2*t))
   material.call("set_shader_parameter", "detail", if page == libraryPage: 1.0 elif page == results and
       not isDuel: 0.84 elif playingTrack: 0.23 else: 0.11)

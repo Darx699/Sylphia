@@ -126,6 +126,10 @@ proc boolean*(a: Gd): bool = toType[1](addr result, addr a)
 proc integer*(a: Gd): int = toType[2](addr result, addr a)
 proc number*(a: Gd): float64 = toType[3](addr result, addr a)
 proc point*(a: Gd): Vec = toType[5](addr result, addr a)
+proc pixelPosition*(a: Gd): Vec =
+  var coords: array[2,int32]
+  toType[6](addr coords,addr a)
+  vec(coords[0].float,coords[1].float)
 proc `$`*(a: Gd): string =
   var p: pointer
   variantStr(addr a, addr p)

@@ -5,6 +5,9 @@ var
   pairVisible: bool
   pairMesh = -1
   pairStart: float
+  previewSlot = -1
+  previewSet = -1
+  previewSize = 0
 const previewCount = 6
 
 proc setupPreview(n: Gd) =
@@ -41,8 +44,15 @@ proc updatePreview(n: Gd) =
   if pairMesh != pref.mesh:
     pairMesh = pref.mesh
     pairInstances.call("set_mesh",meshes[pairMesh])
-  let beat = if pref.reduced: 0.0 else: (time-pairStart)*1.12
   let pair = draft.colors
+  # Begin at the selected colour, then cycle through the complete set in order.
+  # Reduced motion holds still and lets swatch navigation page through the set.
+  if previewSlot != draft.slot or previewSet != draft.selection or previewSize != pair.len:
+    previewSlot = draft.slot
+    previewSet = draft.selection
+    previewSize = pair.len
+    pairStart = time
+  let beat = if pref.reduced: 0.0 else: (time-pairStart)*1.12
   let unit = clamp(pref.noteScale,0.5,1.2)*0.43
   for i in 0..<previewCount:
     let phase = i+int(beat)
@@ -50,7 +60,7 @@ proc updatePreview(n: Gd) =
     let x = [-0.87,0.88,-0.65,0.78][phase mod 4]
     let y = [0.55,-0.55,-0.69,0.73][phase mod 4]
     let opacity = clamp((depth+1)*3,0.0,1.0)*clamp((previewCount.float-1-depth)*0.72,0.0,1.0)
-    let color = rgb(pair[phase mod 2],opacity*max(0.35,pref.noteOpacity))
+    let color = rgb(pair[(previewSlot+phase) mod pair.len],opacity*max(0.35,pref.noteOpacity))
     # Keep the nearest bevel inside the frame even as it fades out.
     let z = if depth < 0: -depth*0.39 else: -depth*1.53
     let spin = if pref.reduced: 0.0 else: -z/pref.approach*PI/180

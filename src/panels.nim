@@ -1,16 +1,16 @@
 proc helpScreen() =
   targets.setLen(0)
   box(0, 0, 1280, 720, navy.fade(0.88))
-  glass(265, 115, 750, 490, rgb(0x191c2b, 0.96), 32)
-  label(309, 184, "Catch the beat", 38, white, heavy)
+  glass(265, 52, 750, 616, rgb(0x111a33), 32)
+  picture(icons["banner"],464,64,352,198)
   for i, s in ["Move onto each note as it reaches you. No clicks needed.",
               "Each hit starts at 50 points. Streaks of 10, 20 and 30 give 2x, 3x and 4x.",
               "Earn a star every 15% up to six. Hit every note for a seventh star.",
               "Tap Esc to pause. Hold Esc to leave or R to restart. Space skips breaks.",
               "Adjust speed, sensitivity and timing in Settings. F11 toggles fullscreen.",
               "Drop SSPM, TXT + audio, SSPMR, a Vulnus folder or an SSPRE replay."]:
-    label(310, 239+i.float*40, s, 18, if i == 0: mint else: white, regular, 662)
-  button(309, 510, 661, 54, "Close", "help", true)
+    label(310, 304+i.float*45, s, 18, if i == 0: mint else: white, regular, 662)
+  button(309, 578, 661, 54, "Close", "help", true)
 
 include settings
 

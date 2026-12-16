@@ -7,8 +7,10 @@ include mods
 
 proc initIcons() =
   for name in ["heart", "liked", "play", "more", "filters", "settings", "search", "queue", "preview", "stop",
-      "shuffle", "exit", "help", "logo", "rating"]:
+      "shuffle", "exit", "help", "rating"]:
     icons[name] = loadResource("res://art/icons/" & name & ".svg")
+  icons["logo"] = loadResource("res://art/sylphia.png")
+  icons["banner"] = loadResource("res://art/banner.png")
   for item in modIcons:
     icons[item.asset] = loadResource("res://art/icons/" & item.asset & ".svg")
 
@@ -30,7 +32,7 @@ proc heading(title, sub: string) =
   label(60, 158, title, 40, white, heavy)
   rawLabel(61, 190, if page == results: sub else: tr(sub), 17, dim, regular, 1140)
 proc nav() =
-  icon("logo", 80, 59, 39)
+  icon("logo", 80, 59, 44,rgb(0xffffff))
   label(112, 68, "Sylphia", 28, white, heavy)
   glass(442, 34, 396, 50, white.fade(0.078), 25, 11)
   for i, s in ["Library", "Duel", "Replays"]:

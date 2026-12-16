@@ -4,7 +4,8 @@ import rhythm
 
 const
   paletteNames* = ["Glacier", "Candy", "Solar", "Custom"]
-  builtInPairs* = [[0x82f3df, 0xb3a4ff], [0xff92bd, 0x90d9ff], [0xffbf55, 0x70e2ff]]
+  builtInPairs* = [@[0x82f3df, 0xb3a4ff], @[0xff92bd, 0x90d9ff], @[0xffbf55, 0x70e2ff]]
+  maxPaletteColors* = 4096
   customPalette* = builtInPairs.len
   reverseLock* = 3
 
@@ -18,7 +19,7 @@ type
     rules*: Rules
     sensitivity*, approach*, parallax*, cursorScale*, noteScale*: float
     offset*, music*, effects*, world*, palette*, mesh*: int
-    customPair*: array[2, int]
+    customPair*: seq[int]  ## Keep the original JSON key so existing two-colour sets load unchanged.
     trail*, guides*, grid*, reduced*, absolute*, fullscreen*, autoRetry*, noPause*: bool
     border*, vsync*, borderless*, cameraUnlocked*, disableIntro*: bool
     targetFps*, cameraMode*: int
@@ -57,13 +58,19 @@ func fresh*(name = "Player"): Profile =
     showAccuracy: true, showGrade: true, showConfig: true, farHud: true, absoluteScale: 1,
     recordReplays: true, replayMode: 1)
 
-func noteColors*(p: Profile): array[2,int] =
+func noteColors*(p: Profile): seq[int] =
   if p.palette == customPalette: p.customPair else: builtInPairs[p.palette]
 
+func validPalette*(colors: openArray[int]): bool =
+  if colors.len notin 1..maxPaletteColors: return false
+  for color in colors:
+    if color notin 0..0xFFFFFF: return false
+  true
+
 func cameraFactor*(p: Profile, edge: float): float =
-  if p.reduced or p.absolute or p.tablet: return 0
-  let follow = 0.025*p.parallax
-  let amount = [0.0, follow, 1.0, follow][p.cameraMode] + edge*p.edgeDrift*0.03
+  if p.reduced or p.cameraMode == 0: return 0
+  if p.cameraMode == 2: return 1.0
+  let amount = 0.025*p.parallax + edge*p.edgeDrift*0.03
   let gain = if p.cameraUnlocked: amount else: min(amount, 0.94)
   if p.cameraMode == reverseLock: -gain else: gain
 
@@ -72,7 +79,7 @@ func valid*(p: Profile): bool =
     p.approach in 0.05..120.0 and p.parallax in 0.0..50.0 and p.music in 0..100 and
     p.effects in 0..100 and p.offset in -2000..2000 and p.world in 0..259 and
     p.mesh in 0..2 and not p.rules.legacyScoring and p.palette in 0..customPalette and
-    p.customPair[0] in 0..0xFFFFFF and p.customPair[1] in 0..0xFFFFFF and
+    validPalette(p.customPair) and
     p.cursorScale in 0.05..10.0 and p.noteScale in 0.05..10.0 and
     p.targetFps in 0..1000 and p.renderScale in 0.25..2.0 and p.fov in 30.0..150.0 and
     p.uiScale in 0.75..1.35 and

@@ -1,12 +1,14 @@
-## Explicit, opt-in HTTPS catalogue and SSPM downloads. One owned worker
+## Offline MapDB browser and opt-in HTTPS downloads. One owned worker
 ## handles network, JSON, chart validation and file I/O off the Redot thread.
 import std/[algorithm, atomics, json, math, monotimes, os, sets, strutils, tempfiles]
-from std/unicode import validateUtf8
+from std/unicode import validateUtf8, toLower
 import ./[charts, digest]
 when defined(windows):
   from std/winlean import moveFileW
 
 const
+  MapDbUrl = "https://cdn.rhythia.net/index.json"
+  MapDbSnapshot = staticRead("catalog_mapdb.json")
   MaxCatalog = 16 * 1024 * 1024
   MaxMap = 128 * 1024 * 1024
   MaxEntries = 100_000
@@ -20,17 +22,27 @@ type
     difficulty*, noteCount*, version*: int
     broken*: bool
     checksum: string
+  CatalogOrigin* = enum coBundled, coLegacy, coSaved, coUpdated
   CatalogResult* = object
+    origin: CatalogOrigin
+    custom: bool
     entries*: seq[CatalogEntry]
     installed*: bool
     message*: string
   JobKind = enum cached, refresh, install
   Job = object
     kind: JobKind
+    discover: bool
     dataDir: string
     entry: CatalogEntry
 
 var
+  catalogOrigin*: CatalogOrigin
+  customEndpoint: bool
+  indexed: bool
+  previousSearch: string
+  resultIndices: seq[int]
+  searchKeys: seq[string]
   running: bool
   cancelled: Atomic[bool]
   jobs: Channel[Job]
@@ -113,7 +125,7 @@ proc unpack(node: JsonNode, hint: string, entry: var CatalogEntry): bool =
     if entry.creator.len > 4096: return
   true
 
-proc parseCatalog*(data: string): seq[CatalogEntry] =
+proc catalogDocument(data: string): JsonNode =
   ensure data.len in 1..MaxCatalog and data.validateUtf8 == -1, "Invalid catalogue size or encoding"
   # Bound memory and recursion before descending into arbitrary server JSON.
   var depth, nodes: int
@@ -136,7 +148,15 @@ proc parseCatalog*(data: string): seq[CatalogEntry] =
       of ',': inc nodes
       else: discard
   ensure nodes <= 1_500_000, "Catalogue exceeds the memory budget"
-  var root = parseJson(data)
+  result = parseJson(data)
+
+proc parseCatalog*(data: string): seq[CatalogEntry] =
+  var root = catalogDocument(data)
+  if root.kind == JObject and root{"kind"}.getStr == "online_catalog":
+    let payload = root{"payload"}.getStr
+    ensure payload.len > 0 and payload.len == root{"payload_size"}.getInt(-1) and
+      root{"payload_sha256"}.getStr == sha256Hex(payload), "Invalid catalogue envelope"
+    root = catalogDocument(payload)
   if root.kind == JObject and root.hasKey("maps"): root = root["maps"]
   ensure root.kind in {JArray, JObject} and root.len <= MaxEntries, "Invalid catalogue container"
   var seen: HashSet[string]
@@ -264,6 +284,60 @@ proc installSspm*(dir: string, entry: CatalogEntry, data: string): string =
   result = folder / ("online-" & entry.id & ".sspm")
   stage(result, data, false)
 
+func publicMap(e: CatalogEntry): bool =
+  e.id.validId and e.download == "https://cdn.rhythia.net/maps/" & e.id & ".sspm"
+
+proc canInstall*(entry: CatalogEntry): bool =
+  not entry.broken and (entry.publicMap or customEndpoint)
+
+proc catalogDisplay*(entries: seq[CatalogEntry], query: string): lent seq[int] =
+  ## Build once on opening or refresh. Never copy the whole list while drawing.
+  let needle = toLower(query.strip)
+  if not indexed or searchKeys.len != entries.len:
+    searchKeys.setLen(entries.len)
+    for i, item in entries:
+      searchKeys[i] = toLower(item.title & " " & item.creator & " " & item.difficultyName & " " & item.id)
+    indexed = false
+  if not indexed or needle != previousSearch:
+    resultIndices.setLen(0)
+    let words = needle.splitWhitespace()
+    for i, key in searchKeys:
+      var ok = true
+      for word in words:
+        if word notin key:
+          ok = false
+          break
+      if ok: resultIndices.add i
+    previousSearch = needle
+    indexed = true
+  resultIndices
+
+proc savedCatalog(dataDir: string): CatalogResult =
+  let base = dataDir.parentDir
+  var files = @[dataDir/CacheName, dataDir/".mapdb_cache.json",
+                dataDir/"data/online"/CacheName]
+  for name in ["Rhythia2", "SoundSpacePlus", "Rhythia", "Sound Space Plus"]:
+    for location in [base,base/"Godot/app_userdata",base/"Redot/app_userdata"]:
+      let dir = location/name
+      if symlinkExists(dir) or not dirExists(dir): continue
+      files.add dir/"data/online"/CacheName
+      files.add dir/".mapdb_cache.json"
+  for i,path in files:
+    checkCancel()
+    if not fileExists(path) or symlinkExists(path): continue
+    try:
+      result.entries = parseCatalog(readSmall(path, MaxCatalog))
+      result.origin = if i == 0: coSaved else: coLegacy
+      break
+    except CatchableError: discard
+  if result.entries.len == 0:
+    result.origin = coBundled
+    result.entries = parseCatalog(MapDbSnapshot)
+  let config = dataDir / EndpointName
+  if fileExists(config) and result.origin == coSaved:
+    try: result.custom = readSmall(config, MaxUrl + 8).strip.validCatalogUrl
+    except CatchableError: discard
+
 proc execute(job: Job): CatalogResult =
   let cache = job.dataDir / CacheName
   let config = job.dataDir / EndpointName
@@ -271,6 +345,7 @@ proc execute(job: Job): CatalogResult =
   checkCancel()
   case job.kind
   of cached:
+    if job.discover: return savedCatalog(job.dataDir)
     if not fileExists(cache):
       result.message = if fileExists(config): "Refresh to fetch your catalogue"
                        else: "Add an HTTPS address to catalog_url.txt in your user folder"
@@ -278,8 +353,10 @@ proc execute(job: Job): CatalogResult =
     result.entries = parseCatalog(readSmall(cache, MaxCatalog))
     result.message = $result.entries.len & " cached maps"
   of refresh:
-    ensure fileExists(config), "Set an HTTPS address in catalog_url.txt"
-    let url = readSmall(config, MaxUrl + 8).strip
+    result.custom = fileExists(config)
+    ensure result.custom or job.discover, "Set an HTTPS address in catalog_url.txt"
+    let url = if result.custom: readSmall(config, MaxUrl + 8).strip else: MapDbUrl
+    result.origin = coUpdated
     let data = fetch(url, MaxCatalog)
     checkCancel()
     result.entries = parseCatalog(data)
@@ -287,9 +364,10 @@ proc execute(job: Job): CatalogResult =
     result.message = $result.entries.len & " maps available"
   of install:
     ensure not job.entry.broken and job.entry.id.validId, "Unavailable map"
-    ensure fileExists(config), "Set an HTTPS address in catalog_url.txt"
-    let url = readSmall(config, MaxUrl + 8).strip
-    ensure url.validCatalogUrl, "Catalogue disabled"
+    if not job.entry.publicMap:
+      ensure fileExists(config), "Set an HTTPS address in catalog_url.txt"
+      let url = readSmall(config, MaxUrl + 8).strip
+      ensure url.validCatalogUrl, "Catalogue disabled"
     let data = fetch(job.entry.download, MaxMap)
     checkCancel()
     discard installSspm(job.dataDir, job.entry, data)
@@ -304,7 +382,11 @@ proc run() {.thread.} =
     response.message = if cancelled.load(): "Cancelled" else: err.msg
     if job.kind == refresh and not cancelled.load():
       try:
-        response.entries = parseCatalog(readSmall(job.dataDir / CacheName, MaxCatalog))
+        if job.discover:
+          let reason = response.message
+          response = savedCatalog(job.dataDir)
+          response.message = reason
+        else: response.entries = parseCatalog(readSmall(job.dataDir / CacheName, MaxCatalog))
         response.message.add " • Using saved catalogue"
       except CatchableError: discard
   replies.send(move response)
@@ -339,6 +421,10 @@ proc begin(job: Job) =
 proc startCatalog*(dataDir: string, refresh = false) =
   begin(Job(kind: (if refresh: JobKind.refresh else: cached), dataDir: dataDir))
 
+proc startDiscover*(dataDir: string, refresh = false) =
+  begin(Job(kind: (if refresh: JobKind.refresh else: cached), dataDir: dataDir,
+    discover: true))
+
 proc startInstall*(dataDir: string, entry: CatalogEntry) =
   begin(Job(kind: install, dataDir: dataDir, entry: entry))
 
@@ -348,6 +434,10 @@ proc takeCatalog*(response: var CatalogResult): bool =
   if not ready.dataAvailable: return false
   worker.joinThread()
   response = move ready.msg
+  if response.entries.len > 0:
+    indexed = false
+    customEndpoint = response.custom
+    catalogOrigin = response.origin
   cleanup()
   true
 

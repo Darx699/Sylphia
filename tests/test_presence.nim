@@ -11,7 +11,7 @@ when defined(windows):
       defer:
         closePresence()
         discard win.closeHandle(server)
-      require rpc.connectPipe(path,inheritedId,100)
+      require rpc.connectPipe(path,sylphiaId,100)
       body
 
   proc readFake(h:win.Handle):string =
@@ -33,7 +33,7 @@ when defined(windows):
         let hello = readFake(server)
         check number(hello,0) == 0
         check number(hello,4) == hello.len-8
-        check parseJson(hello[8..^1])["client_id"].getStr() == inheritedId
+        check parseJson(hello[8..^1])["client_id"].getStr() == sylphiaId
         let connected = packet(1,ready)
         sendFake(server,connected[0..<7])
         rpc.service("Playing","Solo",101)

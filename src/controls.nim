@@ -149,6 +149,9 @@ proc applyProfile(i: int) =
   setMode()
   persist()
 proc dropped(paths: seq[string]) =
+  if popover == "palette":
+    dropColors(paths)
+    return
   if page == configPage and (tab == 3 or 24 in visibleSettings) and paths.len == 1:
     importBackdrop(paths[0])
     dirty()
@@ -174,8 +177,11 @@ proc dropped(paths: seq[string]) =
       scan()
   except CatchableError as e: report(e.msg)
 
+include resetsettings
+
 proc action(cmd: string) =
   if cmd == "": return
+  if cmd != "resetTab": resetTab = -1
   if copying:
     if cmd in ["stopCopy","back"]: cancelCopy()
     return
@@ -193,10 +199,15 @@ proc action(cmd: string) =
   let pair = cmd.split(':', 1)
   let i = if pair.len == 2: parseInt(pair[1]) else: 0
   try:
-    if pair[0] in ["catalog","fetch","install","host","join"] and not pref.online:
+    if pair[0] in ["fetch","install","host","join"] and not pref.online:
       report("Online play is disabled in Settings.")
       return
     case pair[0]
+    of "resetTab":
+      if resetTab == tab and time < resetUntil: restoreTab(tab)
+      else:
+        resetTab = tab
+        resetUntil = time+3
     of "import": openImport()
     of "link":
       toggleLink(userDir,collections[i])
@@ -231,11 +242,19 @@ proc action(cmd: string) =
       changePage(configPage)
     of "catalog":
       changePage(catalogPage)
-      if entries.len == 0: startCatalog(userDir)
-    of "fetch": startCatalog(userDir, true)
+      if not catalogBusy(): startDiscover(userDir)
+    of "fetch": startDiscover(userDir, true)
+    of "catSearch": edit = catalogField
+    of "catClear":
+      catalogQuery = ""
+      entryStart = 0
+    of "catOpen":
+      changePage(libraryPage)
+      clearFilters()
+      choose(i)
     of "cancel": cancelCatalog()
     of "install": startInstall(userDir, entries[i])
-    of "catpage": entryStart = clamp(entryStart+i, 0, max(0, entries.len-6))
+    of "catpage": entryStart = max(0,entryStart+i)
     of "userdir": singleton("OS").call("shell_open", userDir)
     of "profile":
       tab = profileTab
@@ -388,6 +407,7 @@ proc fieldText(): var string =
   case edit
   of searchField: return query
   of settingField: return settingsQuery
+  of catalogField: return catalogQuery
   of ipField: return address
   of tintField: return tintEntry
   else: return nameEntry
@@ -426,6 +446,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       fieldText().add Rune(unicode).toUTF8
     if page == libraryPage: filter()
     if page == configPage and edit == settingField: settingsPage=0
+    if page == catalogPage and edit == catalogField: entryStart=0
     return
   if page == playing:
     if code == escKey:
@@ -479,6 +500,50 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       elif queued and queue.len > 0: action("next")
       else: leavePlay()
   elif page == duelPage and code == enterKey: action("ready")
+proc scrollList(step:int) =
+  case page
+  of libraryPage:
+    if matchesIdx.len > 0:
+      let next = clamp(matchesIdx.find(selected)+step,0,matchesIdx.high)
+      if matchesIdx[next] != selected: choose(matchesIdx[next])
+  of catalogPage: entryStart = max(0,entryStart+6*step)
+  of configPage: settingsPage = max(0,settingsPage+step)
+  of tapesPage: action("page:" & $step)
+  of importPage: action("sources:" & $step)
+  else: discard
+
+proc listGesture(kind:string,e:Gd):bool =
+  if popover != "" or showHelp or page notin {libraryPage,tapesPage,configPage,catalogPage,importPage}: return
+  let touch = kind in ["InputEventScreenTouch","InputEventScreenDrag"]
+  let button = kind in ["InputEventMouseButton","InputEventScreenTouch"]
+  if button and not touch and e.call("get_button_index").integer != 1: return
+  if button and e.call("is_pressed").boolean:
+    if not touch and not pref.tablet: return
+    if page == libraryPage and pointerX notin 76.0..523.0: return
+    if pointerY notin 175.0..637.0: return
+    pageDrag = true
+    dragged = false
+    pendingTap = ""
+    dragY = pointerY
+    for i in countdown(targets.high,0):
+      if targets[i].contains(pointerX,pointerY):
+        pendingTap = targets[i].action
+        break
+    return true
+  if not pageDrag: return
+  if button:
+    pageDrag = false
+    if not dragged and abs(pointerY-dragY)<12 and pendingTap.len>0:
+      action(pendingTap)
+  else:
+    if abs(pointerY-dragY) >= 12: dragged = true
+    let stride = if page in {configPage,catalogPage}: 88.0 else: 52.0
+    let step = int((dragY-pointerY)/stride)
+    if step != 0:
+      dragY -= step.float*stride
+      scrollList(step)
+  true
+
 proc input(n, e: Gd) =
   if not initialized: return
   let kind = $e.call("get_class")
@@ -500,8 +565,15 @@ proc input(n, e: Gd) =
       else: key(escKey, 0, false, false)
     of 11, 12: key(if page == libraryPage: (if i == 11: 4194320 else: 4194322) else: 4194306, 0, i == 11, false)
     else: discard
+  elif kind == "InputEventPanGesture" and popover == "" and not showHelp:
+    let dy = e.call("get_delta").point.y
+    if abs(dy) > 0.1: scrollList(if dy > 0: 1 else: -1)
   elif kind in ["InputEventMouseMotion", "InputEventMouseButton", "InputEventScreenTouch",
       "InputEventScreenDrag"]:
+    let touch = kind in ["InputEventScreenTouch","InputEventScreenDrag"]
+    # Redot can echo the same contact as both a touch and an emulated mouse.
+    if e.call("get_device").integer == -1: return
+    if touch and e.call("get_index").integer != 0: return
     let p = e.call("get_position").point
     let scale = if page==playing: 1.0 else: menuScale
     pointerX = 640+(p.x.float-viewW/2)/scale
@@ -510,6 +582,7 @@ proc input(n, e: Gd) =
       held = ""
       pointerHold = false
     keyboardNav = false
+    if listGesture(kind,e): return
     if popover == "palette":
       if kind in ["InputEventMouseButton","InputEventScreenTouch"] and not e.call("is_pressed").boolean:
         dragging = ""
@@ -521,12 +594,15 @@ proc input(n, e: Gd) =
         return
     if page == playing:
       if isReplay: return
-      if pref.tablet:
-        cx = 1+(pointerX-640)*3*pref.absoluteScale/viewW
-        cy = 1+(pointerY-360)*3*pref.absoluteScale/viewH*(if pref.invertMouse: -1 else: 1)
-      elif pref.absolute or kind.startsWith("InputEventScreen"):
-        cx = 1+(pointerX-640)*pref.absoluteScale/fieldUnit()
-        cy = 1+(pointerY-360)*pref.absoluteScale/fieldUnit()*(if pref.invertMouse: -1 else: 1)
+      if touch or pref.tablet or pref.absolute:
+        if touch:
+          penContact = kind == "InputEventScreenDrag" or e.call("is_pressed").boolean
+          lastPenAt = time
+        elif penContact or time-lastPenAt < 0.06: return
+        if kind != "InputEventMouseButton":
+          lastAbsoluteAt = time
+          aimAbsolute(pointerX-640,pointerY-360)
+        return
       elif kind == "InputEventMouseMotion" and time-captureAt > 0.035:
         let delta = e.call("get_screen_relative").point
         cx+=delta.x*0.018*pref.sensitivity
@@ -541,12 +617,12 @@ proc input(n, e: Gd) =
           if t.contains(pointerX,pointerY):
             action(t.action)
             return
-        if pointerX notin 240.0..1040.0 or pointerY notin 101.0..619.0: action("dismiss")
+        if pointerX notin 240.0..1040.0 or pointerY notin 48.0..623.0: action("dismiss")
         return
       if buttonId in [4, 5]:
         let step = if buttonId == 4: -1 else: 1
         if page == libraryPage and not showHelp and popover == "": navigate(step)
-        if page == tapesPage: action("page:" & $step)
+        if page in {tapesPage,catalogPage,importPage} and popover == "" and not showHelp: scrollList(step)
         if page == configPage and not showHelp:
           let id = hoveredSetting(pointerX,pointerY)
           if id>=0 and (id==46 or optionValue(id) notin ["On","Off"]): adjust(id,-step)

@@ -1,5 +1,4 @@
-## Read artwork on demand from the chosen local chart and music only.
-## Neither URL picture frames nor external metadata paths are fetched.
+## Local artwork first. Never fetch URL picture frames or chart-supplied URLs.
 import std/[base64, os, strutils]
 import ./charts
 
@@ -255,3 +254,5 @@ proc albumCover*(song: Song): seq[byte] =
     if result.len == 0: result = song.sidecarCover(budget)
     if result.len == 0: result = tagged(song)
   except CatchableError: discard
+
+include albumqueue

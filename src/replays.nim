@@ -28,7 +28,7 @@ type
     version*: int
     endUs*: int64
     events: seq[Event]
-    pos, nextCursor, maxIndex, pauses, outcomes: int
+    pos, prevCursor, nextCursor, maxIndex, pauses, outcomes: int
     lastCursor, interval: int64
     cursorBudget, cursorSamples: int
     overflow: bool
@@ -80,6 +80,7 @@ proc capture*(rep: var Replay, s: Session, x, y: float64) =
 proc rewind*(rep: var Replay) =
   rep.pos = 0
   rep.nextCursor = 0
+  rep.prevCursor = -1
 
 proc play*(rep: var Replay, s: var Session, timeUs: int64, x, y: var float64) =
   ## Apply all due actions in timestamp/sequence order, even after a stall.
@@ -111,6 +112,7 @@ proc play*(rep: var Replay, s: var Session, timeUs: int64, x, y: var float64) =
       x = e.x
       y = e.y
       rep.lastCursor = e.time
+      rep.prevCursor = rep.pos-1
       rep.nextCursor = rep.pos
       while rep.nextCursor < rep.events.len and rep.events[rep.nextCursor].kind != cursor:
         inc rep.nextCursor
@@ -121,13 +123,15 @@ proc play*(rep: var Replay, s: var Session, timeUs: int64, x, y: var float64) =
     of ending:
       s.done = true
     else: discard  # A replay follows song time, without real-time pause waits.
-  if rep.nextCursor > 0 and rep.nextCursor < rep.events.len:
+  # Judgments and pauses can occur between samples. Never treat an action's
+  # default (0,0) coordinates as a cursor point.
+  if rep.prevCursor >= 0 and rep.nextCursor > rep.prevCursor and rep.nextCursor < rep.events.len:
     let
-      prev = rep.events[rep.nextCursor - 1]
+      prev = rep.events[rep.prevCursor]
       next = rep.events[rep.nextCursor]
       gap = next.time - prev.time
     if gap in 1'i64 .. 100_000'i64:
-      let t = float64(timeUs - prev.time) / float64(gap)
+      let t = clamp(float64(timeUs - prev.time) / float64(gap), 0.0, 1.0)
       x = prev.x.float64 + (next.x.float64 - prev.x.float64) * t
       y = prev.y.float64 + (next.y.float64 - prev.y.float64) * t
 

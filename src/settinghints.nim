@@ -102,9 +102,9 @@ proc settingHint(id: int): string =
     "Choisis un fond ou dépose une image ici. Le mode Vide donne un fond noir.",
     "Elige un fondo o suelta aquí una imagen. El modo Vacío da un fondo negro.")
   of 25: settingsText(
-    "Open the colour picker from the palette name. Use − and + to cycle palettes.",
-    "Sélectionne le nom pour choisir deux couleurs. Change de palette avec − et +.",
-    "Selecciona el nombre para elegir dos colores. Cambia de paleta con − y +.")
+    "Click to edit colours or drop a Rhythia or SS+ colour set into the picker.",
+    "Clique pour modifier la palette ou dépose un fichier de couleurs Rhythia ou SS+ dans le sélecteur.",
+    "Haz clic para editar la paleta o suelta un archivo de colores de Rhythia o SS+ en el selector.")
   of 26: settingsText(
     "Draw a 3 × 3 grid to help line up your aim.",
     "Affiche une grille de 3 × 3 pour t’aider à viser.",
@@ -150,9 +150,9 @@ proc settingHint(id: int): string =
     "Un champ de vision plus large réduit la taille apparente du terrain.",
     "Un campo de visión mayor hace que la zona de juego parezca más pequeña.")
   of 37: settingsText(
-    "Keep the camera fixed or have it move with or against the cursor in relative mode.",
-    "En mode relatif, fixe la caméra ou fais-la suivre le curseur dans un sens ou dans l’autre.",
-    "En modo relativo, fija la cámara o haz que se mueva a favor o en contra del cursor.")
+    "Keep the camera fixed or let it move with or against the cursor.",
+    "Fixe la caméra ou fais-la suivre le curseur dans un sens ou dans l’autre.",
+    "Fija la cámara o haz que se mueva a favor o en contra del cursor.")
   of 38: settingsText(
     "Let the camera follow the cursor beyond its usual movement limit.",
     "Permets à la caméra de suivre le curseur au-delà de sa limite habituelle.",
@@ -182,9 +182,9 @@ proc settingHint(id: int): string =
     "Lance un extrait dès que tu sélectionnes un morceau.",
     "Escucha una muestra al seleccionar una canción.")
   of 45: settingsText(
-    "Allow catalogue downloads, peer duels and optional Discord activity.",
-    "Autorise les téléchargements, les duels directs et l’activité Discord facultative.",
-    "Permite descargas del catálogo, duelos directos y actividad opcional en Discord.")
+    "Allow cover searches by artist and song, downloads, duels and optional Discord activity.",
+    "Autorise la recherche de pochettes par titre et artiste, les téléchargements, les duels et Discord.",
+    "Permite buscar portadas por artista y canción, descargar mapas, jugar duelos y usar Discord.")
   of 46: settingsText(
     "Set a solo practice start in 5-second steps. Practice skips records and replays.",
     "Avance le départ par pas de 5 s. L’entraînement ne garde ni record ni replay.",
@@ -398,7 +398,7 @@ proc settingHint(id: int): string =
     "Partage ton activité et les titres joués sur Discord si l’accès en ligne est activé.",
     "Comparte tu actividad y las canciones en Discord si el acceso en línea está activo.")
   of 99: settingsText(
-    "Map the full tablet area to the playfield and keep the camera still.",
-    "Associe toute la surface de la tablette au terrain et fixe la caméra.",
-    "Asigna toda el área de la tableta a la zona de juego y fija la cámara.")
+    "Use equal pen movement on both axes. Drag vertically to scroll lists.",
+    "Utilise la même sensibilité sur les deux axes. Glisse verticalement pour défiler.",
+    "Usa la misma sensibilidad en ambos ejes. Desliza verticalmente para desplazarte.")
   else: ""

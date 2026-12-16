@@ -21,6 +21,12 @@ proc sample*(h: var History, x,y,t: float) =
   if h.count > 0:
     let p = h.at(h.count-1)
     if t < p.t: return
+    if t-p.t > 0.12:
+      # Resume at the new point rather than sweeping across a focus gap.
+      h.clear()
+      h.samples[0] = (x,y,t)
+      h.count = 1
+      return
     if x == p.x and y == p.y:
       if h.count == 1: h.samples[h.first].t = t
       return
@@ -63,7 +69,8 @@ proc ribbon*(h:var History, now, lifetime, scale:float, detail:int, smart:bool,
   let stride = max(1,(h.count-1) div max(32,detail*12))
   var i = 0
   while i < h.count-1:
-    let j = min(i+stride,h.count-1)
+    # Align subsampling with stable ring slots, not the moving cutoff.
+    let j = min(i+stride-((h.first+i) mod stride),h.count-1)
     let c = h.at(j)
     let d = h.at(min(j+stride,h.count-1))
     let b = output[^1]
@@ -91,4 +98,7 @@ proc ribbon*(h:var History, now, lifetime, scale:float, detail:int, smart:bool,
           output.setLen(output.len-j+1)
         break
       remaining-=length
-  result = 1.0-elapsed/lifetime
+  # Keep a steady width between periodic pen/replay samples, then ease out.
+  let wait = min(lifetime*0.4,0.018)
+  let t = clamp((elapsed-wait)/(lifetime-wait),0.0,1.0)
+  result = 1.0-t*t*(3-2*t)

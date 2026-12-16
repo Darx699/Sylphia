@@ -23,7 +23,7 @@ Move the cursor onto each approaching note as it reaches you. You don't need to 
 
 **Songs → … → Import songs** detects SS+ and Rhythia installations. Select **Link** to play charts in place, or **Copy songs** to install an independent local copy. You can also drop a map folder on the library. See [collection imports](docs/imports.md).
 
-The filter beside search has separate **Favourites first** and **Liked only** choices. Open **Mods** beside Play to see the icon palette. Hover or tab to a symbol to see its effect and current state. Pick a classic speed or fine-tune the rate with − and +. In **Settings → Notes**, click the palette name to preview and edit both note colours. The profile button opens the profile manager. Library art fades between albums. Play starts in **Void**, on true black with a thin squircle mesh, a subtle border, a solid white cursor and a short tapered trail. The upper corners show track progress, score and stars. Combo is centered above the playfield. A single energy bar sits below it.
+The filter beside search has separate **Favourites first** and **Liked only** choices. Open **Mods** beside Play to see the icon palette. Hover or tab to a symbol to see its effect and current state. Pick a classic speed or fine-tune the rate with − and +. In **Settings → Notes**, click the palette name to edit and preview a colour sequence, or drop a Rhythia or SS+ colour file into the picker. The profile button opens the profile manager. Library art fades between albums. Play starts in **Void**, on true black with a thin squircle mesh, a subtle border, a solid white cursor and a short tapered trail. The upper corners show track progress, score and stars. Combo is centered above the playfield. A single energy bar sits below it.
 
 - Search across six categories in **Settings**. **Notes** contains approach rate and note meshes. **Cursor** contains cursor size, tablet mode, colour and trail controls. **Visuals** controls the border, grid, custom image, HUD and world.
 - **General** includes UI scale, FPS, VSync, render scale, language, replay settings and [Discord presence](docs/discord.md). **Gameplay** includes the practice start time. Practice runs skip best scores and replay saves.
@@ -45,9 +45,9 @@ Drop one PHXM, SSPM, TXT plus audio, SSPMR package, or Vulnus folder on the libr
 - [Rules, timing and replays](docs/rhythm.md)
 - [Profiles and migration](docs/migration.md)
 - [Custom backdrops](docs/worlds.md)
-- [Optional online catalogue](docs/catalog.md)
+- [Offline catalogue and song downloads](docs/catalog.md)
 
-The catalogue has no configured service by default. Offline play and direct duels are independent of it. Live catalogue operation requires a compatible HTTPS endpoint.
+**Songs → … → Discover songs** loads installed Rhythia and SS+ catalogues or the bundled offline index. Online access permits downloads and [automatic cover lookup](docs/cover-lookup.md). The game caches successful artwork downloads on disk.
 
 ## Build from the fork
 

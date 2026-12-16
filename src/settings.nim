@@ -76,7 +76,7 @@ proc drawSettingRow(slot, id: int) =
   let toggle = value in ["On", "Off"] and id notin [24, 25, 46, 85]
   let over = toggle and hot(x, y, settingWidth, settingHeight, "option:" & $(id+1))
   glass(x, y, settingWidth, settingHeight, white.fade(if over: 0.118 else: 0.057), 16, if over: 25 else: 8)
-  rawLabel(x+20, y+35, localSetting(id), 18, white, heavy, if toggle: 336 elif id == 25: 220 else: 258)
+  rawLabel(x+20, y+35, localSetting(id), 18, white, heavy, if toggle: 336 elif id == 25: 156 else: 258)
   if toggle:
     let enabled = value == "On"
     let ink = if enabled: mint else: dim
@@ -92,10 +92,15 @@ proc drawSettingRow(slot, id: int) =
     # +/- are registered last so they retain priority over the row.
     let active = hot(x, y, settingWidth, settingHeight, "palette")
     glass(x+350, y+8, 151, 42, mint.fade(if active: 0.21 else: 0.08), 14, if active: 22 else: 0)
-    for i, colour in noteColors(pref):
-      let px = x+263+23*i.float
-      disc(px,y+29,10,white.fade(0.35))
-      disc(px,y+29,8,rgb(colour))
+    let swatches = noteColors(pref)
+    if swatches.len <= 5:
+      for i, colour in swatches:
+        let px = x+286-23*(swatches.high-i).float
+        disc(px,y+29,10,white.fade(0.35))
+        disc(px,y+29,8,rgb(colour))
+    else:
+      paletteStrip(swatches,x+184,y+21,111,16)
+      frame(x+184,y+21,111,16,white.fade(0.35))
   button(x+304, y+8, 42, 42, "−", "option:" & $(-id-1))
   let display = if id == 85 and edit == tintField: tintEntry.short(10) & "│"
                 elif id == 24 and pref.world >= 4: value
@@ -115,13 +120,17 @@ proc drawProfileSettings() =
   field(662, 303, 514, nameEntry, "Enter a display name", "name", edit == nameField)
   button(662, 373, 514, 51, "Save as new profile", "addprofile", true, not connected and
     nameEntry.strip.len > 0 and data.profiles.len < 16)
-  rawLabel(662, 484, settingsText("New profiles copy your current settings.",
-    "Les nouveaux profils reprennent tes réglages actuels.",
-    "Los perfiles nuevos copian tus ajustes actuales."), 16, dim, regular, 529)
   button(60, 537, 401, 50, "Copy old Rhythia 2 settings", "migrate", false,
     not connected and data.profiles.len < 16)
-  label(61, 623, "Imports the active settings and matching favourites into a new profile. Original files stay intact.",
-    17, dim, regular, 1128)
+  for i,t in targets:
+    if (if keyboardNav: i == focus else: t.contains(pointerX,pointerY)):
+      if t.action == "migrate":
+        label(61, 623, "Imports the active settings and matching favourites into a new profile. Original files stay intact.",
+          17, dim, regular, 1128)
+      elif t.action in ["name","addprofile"]:
+        rawLabel(61, 623, settingsText("New profiles copy your current settings.",
+          "Les nouveaux profils reprennent tes réglages actuels.",
+          "Los perfiles nuevos copian tus ajustes actuales."), 16, dim, regular, 1128)
 
 proc drawAudioPicker() =
   label(62, 602, "Audio output", 17, dim, regular, 155)
@@ -160,7 +169,7 @@ proc settingsScreen() =
       let start = targets.len
       drawSettingRow(slot, id)
       if keyboardNav and focus in start..<targets.len: pointed = id
-    if edit == tintField and 85 in visibleSettings: pointed = 85
+    if popover != "" or showHelp: pointed = -1
     let audioRow = (tab == 5 and not searching) or (searching and 40 in visibleSettings)
     let imageRow = (tab == 3 and not searching) or (searching and 24 in visibleSettings)
     if pointed >= 0:
@@ -179,23 +188,12 @@ proc settingsScreen() =
     elif audioRow:
       drawAudioPicker()
     elif imageRow:
-      if pointed < 0:
-        label(61, 604, "Drop an image here or choose a file. Select Void for pure black.", 17, dim, regular, 882)
       button(977, 574, 225, 46, "Choose image", "image")
-    elif pointed < 0 and not searching:
-      let help = case tab
-        of 0:
-          if settingsPage == 0: "Frame limit 0 is uncapped. Field of view affects both the camera and hit plane."
-          else: "The sample limit controls cursor data only. Replays always preserve hit and miss outcomes."
-        of 1: "Each ruleset has its own personal best. Match these settings before a duel."
-        of 2: "Approach rate and spawn distance together set how far ahead notes appear."
-        of 4:
-          if settingsPage == 0: "Select the cursor colour to type an RGB hex code. Press Enter to apply."
-          else: settingsText("Smart trail shortens long strokes to keep notes visible.",
-            "La traînée intelligente raccourcit les longs tracés pour garder les notes visibles.",
-            "La estela inteligente acorta los trazos largos para que se vean las notas.")
-        else: ""
-      label(61, 604, help, 17, dim, regular, 1140)
+    if not searching:
+      let confirm = resetTab == tab and time < resetUntil
+      let title = if confirm: settingsText("Confirm reset", "Confirmer", "Confirmar")
+                  else: settingsText("Reset tab", "Réinitialiser l’onglet", "Restablecer pestaña")
+      button(285,647,212,45,title,"resetTab",confirm)
     if last > 0:
       button(793, 647, 143, 45, "Previous", "settingPage:-1", false, settingsPage > 0)
       rawCenter(942, 675, 105, $(settingsPage+1) & "  /  " & $(last+1), 17, mint)

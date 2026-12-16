@@ -1,5 +1,7 @@
 # Artwork and audio
 
+The game uses the supplied Sylphia logo for the Windows executable and menu. The supplied banner appears on startup and in Help. See [cover lookup](cover-lookup.md) for missing artwork and local caching.
+
 Sylphia uses album artwork for track identification. The bundled audio files had no embedded covers. These 700 px images came from the artists' release pages and are packaged for local use. All rights remain with the respective creators. No requests are made to Bandcamp at runtime.
 
 | Chart | Album and source | Local image |

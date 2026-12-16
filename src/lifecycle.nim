@@ -1,22 +1,60 @@
 proc catalogScreen() =
-  heading("Discover", "Optional HTTPS catalogue   /   Only connects when you refresh or install a chart")
-  if entries.len == 0:
-    label(61, 299, "Connect your catalogue", 26, mint, heavy)
-    label(61, 343, "Save the feed’s HTTPS address in catalog_url.txt in your Sylphia folder.", 18, white)
-    label(61, 379, "Use a trusted source. Downloads are checked before they enter the library.", 18, dim)
-  for i in entryStart..<min(entryStart+6, entries.len):
-    let y = 220.0+66*float(i-entryStart)
+  template copyText(en,fr,es:string):string =
+    (if languageId == 1: fr elif languageId == 2: es else: en)
+  let hits {.cursor.} = catalogDisplay(entries, catalogQuery)
+  let last = (max(0,hits.len-1) div 6)*6
+  entryStart = clamp(entryStart,0,last)
+  let source = case catalogOrigin
+    of coLegacy: "Rhythia MapDB"
+    of coSaved: copyText("Saved catalogue","Catalogue enregistré","Catálogo guardado")
+    of coUpdated: copyText("Updated catalogue","Catalogue actualisé","Catálogo actualizado")
+    of coBundled: copyText("Offline MapDB","MapDB hors ligne","MapDB local")
+  let offline = copyText("Offline","Hors ligne","Sin conexión")
+  label(60,151,"Discover",36,white,heavy,394)
+  rawLabel(62,185,source & "    ·    " & $hits.len & " / " & $entries.len,16,dim,regular,476)
+  field(550,128,510,catalogQuery,copyText("Song, mapper or difficulty","Titre, créateur ou difficulté",
+    "Tema, creador o dificultad"),"catSearch",edit == catalogField)
+  button(1070,128,140,46,"Clear","catClear",false,catalogQuery.len > 0)
+
+  # Index installed IDs once per library change. Repeated frames only check
+  # the six visible entries, even for large linked libraries.
+  var installed {.global.}: Table[string,int]
+  var lastSize {.global.}:int
+  if lastSize != songs.len or screenFrame < 2:
+    installed.clear()
+    for i, song in songs:
+      installed[song.id] = i
+      let filename = song.path.extractFilename
+      if filename.startsWith("online-") and filename.endsWith(".sspm") and filename.len>12:
+        installed[filename[7..^6]] = i
+    lastSize = songs.len
+  if scanning: lastSize = -1
+  if hits.len == 0:
+    if catalogBusy(): rawCenter(60,394,1150,copyText("Reading catalogue…","Lecture du catalogue…","Cargando catálogo…"),22,mint)
+    else: center(60,394,1150,"No matching charts",22,white)
+  for pos in entryStart..<min(entryStart+6,hits.len):
+    let i = hits[pos]
     let e = entries[i]
-    glass(60, y, 1150, 55, white.fade(0.05))
-    rawLabel(76, y+33, e.title.short(40), 19, white, heavy, 458)
-    rawLabel(551, y+33, e.creator.short(21), 17, dim, regular, 265)
-    rawLabel(826, y+33, e.difficultyName.short(16), 17, mint, regular, 199)
-    button(1036, y+6, 158, 43, if e.broken: "Unavailable" else: "Install", "install:" & $i, false,
-        not e.broken and not catalogBusy())
-  button(60, 647, 186, 46, "Open user folder", "userdir")
-  button(260, 647, 186, 46, if catalogBusy(): "Cancel" else: "Refresh online", if catalogBusy(): "cancel" else: "fetch", true)
-  button(884, 647, 152, 46, "Previous", "catpage:-6", false, entryStart > 0)
-  button(1048, 647, 152, 46, "Next", "catpage:6", false, entryStart+6 < entries.len)
+    let y = 211.0+67*float(pos-entryStart)
+    glass(60,y,1150,57,white.fade(0.06),15,8)
+    rawLabel(80,y+35,e.title.short(62),18,white,heavy,474)
+    rawLabel(572,y+35,e.creator.short(28),16,dim,regular,244)
+    rawLabel(830,y+35,e.difficultyName.short(22),16,mint,regular,181)
+    let local = installed.getOrDefault(e.id,-1)
+    if local in 0..<songs.len:
+      button(1036,y+7,158,43,copyText("Open","Ouvrir","Abrir"),"catOpen:" & $local)
+    else:
+      let title = if e.broken: tr("Unavailable") elif not pref.online: offline
+                  elif not e.canInstall: tr("Unavailable") else: tr("Install")
+      button(1036,y+7,158,43,title,"install:" & $i,false,
+             pref.online and e.canInstall and not catalogBusy() and not scanning)
+  button(60,643,175,46,"Library","library")
+  button(249,643,210,46,if catalogBusy(): "Cancel" else: "Refresh online",
+         if catalogBusy(): "cancel" else: "fetch",false,catalogBusy() or pref.online)
+  rawCenter(480,673,351,$(if hits.len == 0: 0 else: entryStart div 6 + 1) & "  /  " &
+    $((hits.len+5) div 6),16,dim,regular)
+  button(884,643,152,46,"Previous","catpage:-6",false,entryStart>0)
+  button(1048,643,162,46,"Next","catpage:6",false,entryStart<last)
 
 proc draw(n: Gd) =
   if not initialized: return
@@ -70,6 +108,13 @@ proc draw(n: Gd) =
   if time < until:
     glass(312, 94, 656, 49, navy.fade(0.95), 18, 17)
     rawCenter(318, 125, 644, tr(message.short(480)).short(86), 16, mint)
+  if previousPage.kind != 0:
+    let t = clamp((time-transitionAt)/transitionLength,0.0,1.0)
+    if t >= 1 or pref.reduced:
+      reset previousPage
+    else:
+      drawSpace(1)
+      picture(previousPage,640-viewW/2,360-viewH/2,viewW,viewH,rgb(0xffffff,1-t*t*(3-2*t)))
 
 proc valueAfter(key: string): string =
   let i = args.find(key)
@@ -290,7 +335,7 @@ proc verify(n: Gd) =
           echo "QA FAILED mod ", item.asset
         action(cmd)
       action("mod:20")
-      pref.rules.speed = 0.8
+      action("preset:1")
     of 1:
       snapshot(n,"mods")
       action("resetMods")
@@ -322,7 +367,8 @@ proc verify(n: Gd) =
       let drag=create("InputEventScreenDrag")
       drag.call("set_position",vec(viewW*0.75,viewH*0.25))
       input(n,drag)
-      if abs(cx-1.75)>0.01 or abs(cy-0.25)>0.01: echo "QA FAILED tablet ",cx," ",cy
+      let expectedX = min(2.36875,1+0.75*viewW/min(viewW,viewH))
+      if abs(cx-expectedX)>0.01 or abs(cy-0.25)>0.01: echo "QA FAILED tablet ",cx," ",cy
       else: echo "QA TABLET mapped"
       key(82,0,false,false)
     of 5:
@@ -571,7 +617,6 @@ proc tick(n: Gd, dt: float64) =
       if not previewing: request(current,previewLoad)
   else:
     lastPreview = ""
-  checkCover()
   takePrepared()
   if scanning and loading == idleLoad and page notin {playing, paused, results} and not net.locked:
     var lib: Library
@@ -580,13 +625,14 @@ proc tick(n: Gd, dt: float64) =
       if pendingTape != "":
         playTape(pendingTape)
         pendingTape = ""
+  checkCover()
   var response: CatalogResult
   if takeCatalog(response):
     if response.entries.len > 0:
       entries = move response.entries
       entryStart = 0
     if response.installed: scan()
-    report(response.message)
+    if response.message.len > 0: report(response.message)
   if saveTimer > 0:
     saveTimer-=dt
     if saveTimer <= 0: persist()
@@ -598,12 +644,17 @@ proc tick(n: Gd, dt: float64) =
       of paused: "Paused"
       of results: "Viewing results"
       of duelPage: "In a duel lobby"
+      of catalogPage: "Discovering songs"
+      of tapesPage: "Browsing replays"
+      of importPage: "Importing songs"
+      of configPage: "In settings"
       else: "Browsing songs"
-    let details=if page==playing: chart.song.title.short(65) else: "Sylphia"
-    updatePresence(pref.online and pref.discord,details,state)
+    let status = if page in {playing,paused,results}: state & "  ·  " & chart.song.title.short(86) else: state
+    updatePresence(pref.online and pref.discord,"Sylphia",status)
   pollNetwork()
   tickHold(n)
   if page == playing:
+    syncPointer(n)
     if not headless and not isDuel and not isReplay and not pref.noPause and
          "--verify" notin args and not n.call("get_window").call("has_focus").boolean:
       pauseGame()
@@ -622,6 +673,7 @@ proc bye(n: Gd) =
     stopCopy()
     stopScan()
     stopLoader()
+    reset previousPage
     freePreview()
     freeNotes()
     freeAlbums()
