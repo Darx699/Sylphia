@@ -9,7 +9,8 @@ const
   DefaultWindowUs* = 55_000'i64
   DefaultHitbox* = 1.14
   ResumeDurationUs* = 750_000'i64
-  MaxLevel* = 4
+  MaxLevel* = 16
+  PreviousMaxLevel = 4
   LegacyMaxLevel = 8
   HitPoints* = 50
   LevelLength* = 10
@@ -21,6 +22,7 @@ type
     scaleWindow*, hardRock*, mirrorX*, mirrorY*: bool
     noFail*, extraEnergy*, noRegen*, suddenDeath*, legacyHealth*: bool
     legacyScoring*: bool          ## Only untagged historical replays use this.
+    fourXScoring*: bool           ## Replay-only scoring:2, before the 16× cap.
 
   Judgment* = object
     index*: int
@@ -50,8 +52,19 @@ func defaultRules*(): Rules =
 func valid*(r: Rules): bool =
   r.speed in 0.25 .. 4.0 and r.hitbox in 0.0 .. 5.0 and
   r.windowUs in 0'i64 .. 250_000'i64 and
+  not (r.legacyScoring and r.fourXScoring) and
   not (r.suddenDeath and (r.extraEnergy or r.noRegen or r.noFail)) and
   not (r.noFail and (r.extraEnergy or r.noRegen))
+
+func scoringVersion*(r: Rules): int =
+  if r.legacyScoring: 1
+  elif r.fourXScoring: 2
+  else: 3
+
+func multiplierCap*(r: Rules): int =
+  if r.legacyScoring: LegacyMaxLevel
+  elif r.fourXScoring: PreviousMaxLevel
+  else: MaxLevel
 
 func rulesKey*(r: Rules): string =
   ## Preserve field names for Ss*R v5 readers. Include all score modifiers.
@@ -60,7 +73,7 @@ func rulesKey*(r: Rules): string =
     ";energy:" & $ord(r.extraEnergy) & ";noregen:" & $ord(r.noRegen) &
     ";nofail:" & $ord(r.noFail) & ";sd:" & $ord(r.suddenDeath) &
     ";legacy:" & $ord(r.legacyHealth) & ";mx:" & $ord(r.mirrorX) &
-    ";my:" & $ord(r.mirrorY) & (if r.legacyScoring: "" else: ";scoring:2")
+    ";my:" & $ord(r.mirrorY) & (if r.legacyScoring: "" else: ";scoring:" & $r.scoringVersion)
 
 func effectiveWindowUs*(r: Rules): int64 =
   var scale = if r.scaleWindow: r.speed else: 1.0
@@ -73,7 +86,7 @@ func halfHitbox*(r: Rules): float64 =
   else: r.hitbox * 0.5
 
 func pointsPerHit*(r: Rules, level = 1): int =
-  if not r.legacyScoring: return HitPoints * clamp(level, 1, MaxLevel)
+  if not r.legacyScoring: return HitPoints * clamp(level, 1, r.multiplierCap)
   # Older replays use speed/difficulty-dependent base points and an 8x cap.
   let
     speedFactor = clamp((r.speed - 1.0) * 1.5 + 1.0, 0.0, 1.9)
@@ -104,7 +117,7 @@ func perfectScore*(s: Session): int =
   ## Add the number of notes eligible for each extra multiplier unit.
   ## New runs gain their second unit on hit 10, historical ones on hit 11.
   let legacy = s.rules.legacyScoring
-  let limit = if legacy: LegacyMaxLevel else: MaxLevel
+  let limit = s.rules.multiplierCap
   var units = s.notes.len
   for i in 1 ..< limit:
     units += max(0, s.notes.len - i * LevelLength + ord(not legacy))
@@ -208,8 +221,9 @@ proc applyOutcome*(s: var Session, index: int, hit: bool, timeUs: int64) =
           inc s.level
           if s.level < LegacyMaxLevel: s.levelProgress = 0
     else:
-      s.level = min(MaxLevel, 1 + s.combo div LevelLength)
-      s.levelProgress = if s.level == MaxLevel: LevelLength else: s.combo mod LevelLength
+      let cap = s.rules.multiplierCap
+      s.level = min(cap, 1 + s.combo div LevelLength)
+      s.levelProgress = if s.level == cap: LevelLength else: s.combo mod LevelLength
       s.score += s.baseAward * s.level
   else:
     inc s.misses

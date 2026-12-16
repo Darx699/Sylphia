@@ -33,8 +33,9 @@ proc trackCover(s: Song): Gd =
   jackets[0]
 proc initAlbums(n: Gd) =
   jackets[0] = loadResource("res://art/blank.svg")
-  for i, name in ["bigshot", "eclipse", "estera"]:
-    jackets[i+1] = loadResource("res://art/covers/" & name & ".jpg")
+  when not defined(itchRelease):
+    for i, name in ["bigshot", "eclipse", "estera"]:
+      jackets[i+1] = loadResource("res://art/covers/" & name & ".jpg")
   material = create("ShaderMaterial")
   material.call("set_shader", loadResource("res://art/album.gdshader"))
   surface = create("ColorRect")
@@ -85,7 +86,7 @@ proc registerJackets() =
       of "ob1cb_meganeko_feral": 2
       of "ssp_Meteoric_Impact": 3
       else: 0
-    if slot > 0: covers[s.fingerprint] = jackets[slot]
+    if slot > 0 and jackets[slot].kind != 0: covers[s.fingerprint] = jackets[slot]
   setAlbum(if songs.len > 0: current.trackCover else: jackets[0], false)
 
 proc requestJacket(s: Song, slot: int) =

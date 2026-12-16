@@ -215,8 +215,10 @@ proc readRules(key: string): Rules =
     let value = if fields.len == 2: fields[1] else: ""
     case name
     of "scoring":
-      require(value == "2" and result.legacyScoring, "unsupported scoring version")
+      require(result.legacyScoring, "duplicate scoring version")
+      require(value in ["2", "3"], "unsupported scoring version")
       result.legacyScoring = false
+      result.fourXScoring = value == "2"
     of "s":
       let index = speedCodes.find(value)
       if index >= 0: result.speed = speedPresets[index]
@@ -239,6 +241,11 @@ proc readRules(key: string): Rules =
     of "my", "m_mirror_y": result.mirrorY = value.len == 0 or parseBool(value)
     else: discard
   require(result.valid, "invalid gameplay settings")
+
+proc duelRules*(key:string): Rules =
+  result = readRules(key)
+  require(not result.legacyScoring and not result.fourXScoring and
+    result.rulesKey == key, "Incompatible duel rules")
 
 proc decodeReplay*(data: string): Replay =
   var p = 0

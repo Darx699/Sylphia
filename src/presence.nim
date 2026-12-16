@@ -172,6 +172,9 @@ when defined(windows):
       if not s.textOnly:
         activity["assets"] = %*{"large_image":"logo","large_text":"Sylphia"}
       if not s.basic:
+        activity["buttons"] = %*[
+          {"label":"Download Sylphia","url":"https://darx699.itch.io/sylphia"},
+          {"label":"Join Discord","url":"https://discord.gg/JWrMKjJszS"}]
         # Show “Listening to <title>” or “Playing <chart>” in member lists.
         activity["status_display_type"] = %(if listening: 2 elif action == "Playing": 1 else: 0)
       let body = $activity

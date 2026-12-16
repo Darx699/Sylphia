@@ -69,6 +69,17 @@ proc field(x, y, w: float, text, placeholder, cmd: string, active: bool) =
     if text.len == 0: dim else: white, regular, w-indent-12)
 
 proc libraryScreen() =
+  if songs.len == 0:
+    glass(265,164,750,404,navy.fade(0.68),32,18)
+    icon("logo",640,242,74,mint)
+    center(300,338,680,if scanning: "Reading your library…" else: "Add your first song",36,white)
+    center(308,384,664,"Drop a map here, import a library or browse Discover.",18,dim,regular)
+    if connected:
+      button(472,439,336,56,"Return to duel","duel",true)
+    else:
+      button(365,439,267,56,"Import songs","import",true)
+      button(648,439,267,56,"Discover","catalog")
+    return
   let count = matchesIdx.len
   let h = if count <= 3: 421.0 else: 507.0
   let top = 373-h/2

@@ -4,20 +4,9 @@ var radioTitle, radioArtist: string
 
 proc describeTrack(song: Song, recording = "") =
   # A chart's creator is its mapper. Never credit them as the recording artist.
-  radioTitle = ""
-  radioArtist = ""
-  for name in [recording, song.title]:
-    let text = name.strip().replace(" – "," - ").replace(" — "," - ")
-    if text.len == 0 or text == song.id or text == song.fingerprint: continue
-    let parts = text.split(" - ",1)
-    if parts.len == 2 and parts[0].strip().len > 0 and parts[1].strip().len > 0:
-      radioArtist = parts[0].strip()
-      radioTitle = parts[1].strip()
-      break
-    if radioTitle.len == 0: radioTitle = text
-  if song.path.splitFile.ext.toLowerAscii == ".json" and radioTitle.endsWith("]"):
-    let difficulty = radioTitle.rfind(" [")
-    if difficulty > 0: radioTitle.setLen(difficulty)
+  let credits = song.trackCredits(recording)
+  radioTitle = credits.title
+  radioArtist = credits.artist
   if radioTitle.len == 0: radioTitle = "Unknown track"
   if radioArtist.len == 0: radioArtist = "Unknown artist"
 

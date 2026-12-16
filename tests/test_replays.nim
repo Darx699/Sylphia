@@ -122,12 +122,13 @@ suite "Sylphia replays":
       check live.maxCombo == replayed.maxCombo and live.energy == replayed.energy
       check live.stars == replayed.stars and live.starProgress == replayed.starProgress
 
-  test "v5 scoring tag selects the new combo curve, untagged replays retain legacy scores":
+  test "v5 preserves 16x, previous 4x, and untagged historical 8x scoring":
     var chart: seq[Note]
-    for i in 1 .. 31: chart.add Note(timeUs: int64(i) * 100_000)
-    for legacy in [true, false]:
+    for i in 1 .. 160: chart.add Note(timeUs: int64(i) * 100_000)
+    for version in 1..3:
       var r = defaultRules()
-      r.legacyScoring = legacy
+      r.legacyScoring = version == 1
+      r.fourXScoring = version == 2
       var s = newSession(chart, r)
       var rep = newReplay(chartId, fingerprint, r)
       for i, n in chart:
@@ -135,21 +136,26 @@ suite "Sylphia replays":
         s.step(n.timeUs, 0, 0)
         rep.capture(s, 0, 0)
       let bytes = encodeReplay(rep, s)
-      check bytes.contains(";scoring:2") == (not legacy)
+      check bytes.contains(";scoring:") == (version != 1)
+      if version != 1: check bytes.contains(";scoring:" & $version)
       var loaded = decodeReplay(bytes)
-      check loaded.rules.legacyScoring == legacy
+      check loaded.rules.scoringVersion == version and loaded.rules == r
       var replayed = newSession(chart, loaded.rules)
       var x, y: float64
       loaded.play(replayed, loaded.endUs, x, y)
       check replayed.score == s.score and replayed.pauses == 1
-      if legacy:
-        check replayed.score == 3050 and replayed.perfectScore == 3200
-        check replayed.stars == 6 and replayed.level == 1
+      if version == 1:
+        check replayed.score == 41_000 and replayed.perfectScore == 50_000
+        check replayed.stars == 6 and replayed.level == 8
       else:
-        check replayed.score == 3350 and replayed.score == replayed.perfectScore
-        check replayed.stars == 7 and replayed.level == 4
-        let unknown = bytes[0 ..< bytes.len-32].replace(";scoring:2", ";scoring:9")
+        check replayed.score == (if version == 2: 29_150 else: 68_750)
+        check replayed.score == replayed.perfectScore and replayed.stars == 7
+        check replayed.level == (if version == 2: 4 else: 16)
+        let payload = bytes[0 ..< bytes.len-32]
+        let unknown = payload.replace(";scoring:" & $version, ";scoring:9")
         expect ValueError: discard decodeReplay(unknown & sha256(unknown))
+        let duplicate = payload.replace(";speedwin:1", ";scoring:2;")
+        expect ValueError: discard decodeReplay(duplicate & sha256(duplicate))
 
   test "Ss*R v5 recording, exact outcomes, pause and cursor interpolation":
     let (rec, live) = record()

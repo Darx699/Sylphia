@@ -78,7 +78,7 @@ func valid*(p: Profile): bool =
   p.name.len in 1..64 and p.rules.valid and p.sensitivity in 0.01..10.0 and
     p.approach in 0.05..120.0 and p.parallax in 0.0..50.0 and p.music in 0..100 and
     p.effects in 0..100 and p.offset in -2000..2000 and p.world in 0..259 and
-    p.mesh in 0..2 and not p.rules.legacyScoring and p.palette in 0..customPalette and
+    p.mesh in 0..2 and p.rules.scoringVersion == 3 and p.palette in 0..customPalette and
     validPalette(p.customPair) and
     p.cursorScale in 0.05..10.0 and p.noteScale in 0.05..10.0 and
     p.targetFps in 0..1000 and p.renderScale in 0.25..2.0 and p.fov in 30.0..150.0 and
@@ -109,8 +109,10 @@ proc readProfiles(path: string): SaveData =
     # Keep every explicit choice, including an opt-out from the new trail.
     for key, value in defaults:
       if not p.hasKey(key): p[key] = value
-    if not p["rules"].hasKey("legacyScoring"):
-      p["rules"]["legacyScoring"] = %false
+    # Old scores retain their exact historical keys. New play always starts
+    # with current scoring, even when upgrading a profile saved under a 4× cap.
+    for key in ["legacyScoring", "fourXScoring"]:
+      if not p["rules"].hasKey(key): p["rules"][key] = %false
   root.jsonTo(SaveData)
 
 proc loadData*(path: string): SaveData =

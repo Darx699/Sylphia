@@ -41,7 +41,11 @@ proc importTick() =
       " errors=",copyState.errors," cancelled=",copyState.cancelled
 
 proc importScreen() =
-  heading("Import songs","SS+ and Rhythia folders appear here automatically. Drop another map folder anywhere on this page.")
+  let subtitle = case languageId
+    of 1: "SS+ et Rhythia Nightly, Rewrite et Phoenix. Dépose un dossier de cartes ici pour l’ajouter."
+    of 2: "SS+ y Rhythia Nightly, Rewrite y Phoenix. Arrastra otra carpeta de mapas aquí para añadirla."
+    else: "SS+ and Rhythia Nightly, Rewrite and Phoenix. Drop a map folder here to add another library."
+  heading("Import songs",subtitle)
   if copying:
     targets.setLen(0)
     glass(60,254,1110,222,white.fade(0.055),24)

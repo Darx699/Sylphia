@@ -20,9 +20,21 @@ The public `Session` fields are for inspection. Keep one mutable session per act
 | 1 through 9 | 1× | 50 |
 | 10 through 19 | 2× | 100 |
 | 20 through 29 | 3× | 150 |
-| 30 onward | 4× | 200 |
+| 30 through 39 | 4× | 200 |
+| 40 through 49 | 5× | 250 |
+| 50 through 59 | 6× | 300 |
+| 60 through 69 | 7× | 350 |
+| 70 through 79 | 8× | 400 |
+| 80 through 89 | 9× | 450 |
+| 90 through 99 | 10× | 500 |
+| 100 through 109 | 11× | 550 |
+| 110 through 119 | 12× | 600 |
+| 120 through 129 | 13× | 650 |
+| 130 through 139 | 14× | 700 |
+| 140 through 149 | 15× | 750 |
+| 150 onward | 16× | 800 |
 
-The maximum possible score for a song with `n` notes is `50 × (n + max(0, n − 9) + max(0, n − 19) + max(0, n − 29))`. The session exposes it as `perfectScore`. For example, a 100-note chart awards 17,150 points on a perfect run.
+Each tenth consecutive hit adds 1× to the multiplier, up to 16×. A hit at combo `c` awards `50 × min(16, 1 + floor(c / 10))` points. The session exposes the maximum possible score as `perfectScore`. A perfect run earns 28,000 points on a 100-note chart, 60,750 on a 150-note chart and another 800 per note thereafter.
 
 `stars` measures hits as a fraction of all notes in the chart, including those still ahead. The first six stars unlock at 15%, 30%, 45%, 60%, 75% and 90%. The seventh requires a completed chart with every note hit, no misses and the maximum score. A one-note chart can award all seven stars in one hit. An empty chart awards none.
 
@@ -32,7 +44,15 @@ The maximum possible score for a song with `n` notes is `50 × (n + max(0, n −
 
 Sylphia writes little-endian Ss*R v5 files with chart ID, revision fingerprint, scoring rules, result metadata, ordered cursor and judgment records, and a SHA-256 checksum. Cursor sampling targets 240, 120 or 60 Hz in chart time and depends on the available frame cadence. The default is 120 Hz. A sample limit of zero selects the automatic budget of up to 900,000 cursor samples. An explicit cap of 1–100,000 stops further cursor samples once reached. Hit and miss events are recorded independently, with space reserved for the remaining notes. The recorder includes pauses on the next captured frame. Saving stages a sibling file before replacing the destination. Over-capacity recordings cannot be saved and do not interrupt play.
 
-New play uses the `scoring:2` ruleset tag so personal bests and multiplayer matches stay separate from the previous rules. Untagged v1–5 recordings use the historical speed and difficulty adjustments, multiplier advances after each ten hits up to 8×, one-level loss per miss and multiplier reset on pause. Unknown scoring versions are rejected.
+New runs use `scoring:3`. Personal bests and multiplayer matches use the complete rules key, including that tag. Profile upgrades retain old scores under their original keys. Replaying a recording uses the scoring rules stored in its header for both the score and the seventh-star target.
+
+| Rules tag | Playback behavior |
+| --- | --- |
+| `scoring:3` | 50 base points, 16× cap, full reset on a miss, combo preserved on pause |
+| `scoring:2` | 50 base points, 4× cap, full reset on a miss, combo preserved on pause |
+| Untagged Ss*R v1–5 | Historical speed and difficulty adjustments, multiplier increase after each ten hits up to 8×, one-level loss per miss, multiplier reset on pause |
+
+Unknown and duplicate scoring tags are rejected.
 
 Load with `loadReplay` and check `matches(song.id, song.fingerprint, chart.notes.len)` before starting. Use the recording's rules when building the session. `play` drains every due event and interpolates short gaps between cursor samples. To restart, call `rewind` and create a fresh session. Results are recomputed from recorded events. A checksum detects accidental file changes. Local recordings are untrusted and must stay outside personal bests and competitive multiplayer.
 

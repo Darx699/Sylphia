@@ -45,6 +45,10 @@ when defined(windows):
         let cmd = parseJson(answer[20..^1])
         check cmd["cmd"].getStr() == "SET_ACTIVITY"
         check cmd["args"]["activity"]["state"].getStr() == "Solo"
+        let links = cmd["args"]["activity"]["buttons"]
+        check links.len == 2
+        check links[0]["url"].getStr() == "https://darx699.itch.io/sylphia"
+        check links[1]["url"].getStr() == "https://discord.gg/JWrMKjJszS"
         check cmd["args"]["pid"].getInt() == getCurrentProcessId()
         sendFake(server,packet(1,"""{"cmd":"SET_ACTIVITY","nonce":"1"}"""))
         rpc.service("Playing","Solo",6000)

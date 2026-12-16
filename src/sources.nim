@@ -1,6 +1,7 @@
 ## Inspect names, never extract or write into the source. Keep automatic paths
 ## separate from manually maintained map_folders.txt and vmap_folders.txt.
 import std/[os, strutils, sets, algorithm, tempfiles]
+import legacypaths
 
 
 type
@@ -9,21 +10,6 @@ type
     roots*: seq[string]
     files*: int
     limited*, linked*: bool
-
-func pathKey(path:string):string =
-  when defined(windows): normalizedPath(path).toLowerAscii
-  else: normalizedPath(path)
-
-proc acceptable(path:string):bool =
-  if not path.isAbsolute or path.len > 4096 or path.startsWith("\\\\") or
-      path.startsWith("//") or path.find({'\0','\r','\n'}) >= 0: return false
-  var p = normalizedPath(path)
-  if p.parentDir == p or p.parentDir.len == 0: return false
-  while p.len > 0:
-    if symlinkExists(p): return false
-    if p == p.parentDir: break
-    p = p.parentDir
-  result = true
 
 proc linkedRoots*(userDir:string):seq[string] =
   let file = userDir/"sources.txt"
@@ -77,6 +63,28 @@ proc inspectFolder(path:string,item:var Collection, budget:var int,depth=0) =
               break
   except CatchableError: discard
 
+proc listedFolders(folder:string):seq[string] =
+  # A separate row for every external library. A user must explicitly opt in
+  # to each folder before any songs from it can be linked or copied.
+  for name in ["map_folders.txt","vmap_folders.txt"]:
+    let path = folder/name
+    try:
+      if not fileExists(path) or not acceptable(path) or getFileSize(path)>4*1024*1024: continue
+      var linesRead = 0
+      for raw in lines(path):
+        inc linesRead
+        if linesRead > 4096 or result.len >= 128: break
+        var line = raw.strip
+        line.removePrefix("\xEF\xBB\xBF")
+        if line.len notin 1..4096 or line.startsWith("#"): continue
+        if line.startsWith("user://"): line.removePrefix("user://")
+        if line.len == 0 or ".." in line.split({'/','\\'}) or
+            line.startsWith("//") or line.startsWith("\\"): continue
+        let candidate = if line.isAbsolute: line else: folder/line
+        if acceptable(candidate) and dirExists(candidate):
+          result.add candidate.normalizedPath
+    except CatchableError: discard
+
 proc sourcesFor*(roaming,userDir:string,extra=""):seq[Collection] =
   let links = linkedRoots(userDir)
   var linked,seen:HashSet[string]
@@ -94,15 +102,26 @@ proc sourcesFor*(roaming,userDir:string,extra=""):seq[Collection] =
       if dirExists(root): inspectFolder(root,entry,budget)
     if entry.roots.len > 0 and (entry.files > 0 or entry.limited or entry.linked or extra==folder):
       items.add entry
-  for name in ["SoundSpacePlus","Sound Space Plus","SS+","Rhythia","Rhythia2","Rhythia 2"]:
-    let label = if name in ["SoundSpacePlus","Sound Space Plus","SS+"]: "Sound Space Plus" elif name=="Rhythia2": "Rhythia 2" else: name
-    for base in [roaming,roaming/"Godot/app_userdata",roaming/"Redot/app_userdata"]:
-      let folder = base/name
-      if not dirExists(folder) or symlinkExists(folder): continue
-      var roots = @[folder/"maps",folder/"vmaps",folder/"packs",folder/"songs",folder/"beatmaps"]
-      result.addCollection(folder,label,roots)
-  if extra.len>0 and dirExists(extra):
-    result.addCollection(extra,extra.extractFilename,@[extra])
+  var products:seq[string]
+  for folder in productRoots(roaming): products.add folder
+  if extra.acceptable and dirExists(extra) and extra notin products:
+    products.add extra
+  var listed:seq[string]
+  for folder in products:
+    let label = if folder.isSSP: "Sound Space Plus"
+                elif folder.extractFilename in ["Rhythia2","Rhythia 2"]: "Nightly / Rewrite / Phoenix"
+                else: folder.extractFilename
+    var roots:seq[string]
+    for base in [folder,folder/"data"]:
+      if not acceptable(base) or not dirExists(base): continue
+      for name in ["maps","vmaps","packs","songs","beatmaps","charts"]:
+        let root = base/name
+        if dirExists(root) or root.pathKey in linked: roots.add root
+      if listed.len < 256: listed.add listedFolders(base)
+    if extra == folder and roots.len == 0: roots.add folder
+    result.addCollection(folder,label,roots)
+  for root in listed:
+    result.addCollection(root,root.extractFilename,@[root])
   for root in links:
     result.addCollection(root,root.extractFilename,@[root])
   result.sort(proc(a,b:Collection):int = cmpIgnoreCase(a.label,b.label))

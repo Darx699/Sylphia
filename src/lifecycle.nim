@@ -98,6 +98,7 @@ proc draw(n: Gd) =
     let t = targets[focus]
     frame(t.x-3, t.y-3, t.w+6, t.h+6, yellow, 2)
   edgeHud()
+  drawMixer()
   if held.len > 0 and page in {playing,paused}:
     let amount = clamp((time-heldSince)/holdDuration(),0.0,1.0)
     if amount > 0.075:
@@ -161,7 +162,8 @@ proc ready(n: Gd) =
   let root = if osApi.call("has_feature", "editor").boolean:
              $singleton("ProjectSettings").call("globalize_path", "res://")
            else: ($osApi.call("get_executable_path")).parentDir
-  builtins = discover([root/"songs"], userDir/"builtin-cache.json")
+  if dirExists(root/"songs"):
+    builtins = discover([root/"songs"], userDir/"builtin-cache.json")
   songs = builtins
   if songs.len >= 2 and "--verify" notin args: selected = 1
   registerJackets()
@@ -172,13 +174,32 @@ proc ready(n: Gd) =
   setMode()
   scan()
   echo "READY Sylphia songs=", songs.len, " root=", root, " profile=", userDir
-  if songs.len == 0: report("No bundled music. Keep the songs folder next to Sylphia.")
   loadCLI()
 
 proc pollNetwork() =
   if net == nil: return
   let before = net.phase
   net.poll()
+  if net.phase == ppLobby and not net.hosting and not net.locked:
+    let fp = net.remoteFingerprint
+    var package: string
+    if net.takeMapData(package):
+      try:
+        let installed = installMap(package,fp,userDir)
+        var known = false
+        for s in songs:
+          if s.fingerprint == fp: known = true
+        if not known: songs.add installed
+        hostChoice = ""
+        report("Map verified and installed")
+      except CatchableError as err: report(err.msg)
+    if fp.len > 0 and fp != hostChoice:
+      hostChoice = fp
+      for i,s in songs:
+        if s.fingerprint == fp:
+          if i notin matchesIdx: clearFilters()
+          choose(i)
+          break
   if net.phase == ppOffline and before != ppOffline:
     report(net.message)
     if page == playing and isDuel:
@@ -186,7 +207,7 @@ proc pollNetwork() =
       isDuel = false
       changePage(duelPage)
   if net.phase == ppPlaying and not net.finished and page != playing:
-    if chart.song.fingerprint != net.remoteFingerprint or pref.rules.rulesKey != net.remoteRules:
+    if chart.song.fingerprint != net.remoteFingerprint or lobbyRules().rulesKey != net.remoteRules:
       disconnect()
       report("Chart changed before countdown. Please reconnect.")
     else:

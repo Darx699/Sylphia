@@ -76,7 +76,7 @@ proc optionValue(id: int): string =
 proc optionChanged(id: int) =
   if id == 1: fx(0, pref.effects)
   if id in [32,33,34,35,40,95,96]: setMode()
-  if id == 40: setGain(if previewing: pref.menu else: pref.music)
+  if id == 40 or (id == 0 and not previewing): setGain(if previewing: pref.menu else: pref.music)
   if id == 41 and previewing: setGain(pref.menu)
   dirty()
   tellPeer()
@@ -144,6 +144,23 @@ proc adjust(id, step: int) =
       cancelCatalog()
   optionChanged(id)
 include numeric
+include mixer
+
+var
+  migrationItems: seq[SettingsSource]
+  migrationIndex: int
+
+proc refreshMigration(extra="") =
+  migrationItems = settingsSources(legacyDir.parentDir,extra)
+  migrationIndex = 0
+
+proc applyProfile(i: int)
+proc copyProfile(path:string) =
+  if connected or data.profiles.len >= 16: return
+  let incoming = migrate(path,songs)
+  data.profiles.add incoming
+  applyProfile(data.profiles.high)
+  report("Imported settings as a new profile")
 
 proc applyProfile(i: int) =
   data.selected = i
@@ -158,6 +175,12 @@ proc dropped(paths: seq[string]) =
   finishNumber(blur=true)
   if popover == "palette":
     dropColors(paths)
+    return
+  if page == configPage and tab == profileTab and paths.len == 1 and not connected:
+    try:
+      if dirExists(paths[0]): refreshMigration(paths[0])
+      else: copyProfile(paths[0])
+    except CatchableError as err: report(err.msg)
     return
   if page == configPage and (tab == 3 or 24 in visibleSettings) and paths.len == 1:
     importBackdrop(paths[0])
@@ -239,13 +262,16 @@ proc action(cmd: string) =
       elif loading == previewLoad: cancelPending()
       elif previewing: endPreview()
       elif pref.master == 0 or pref.menu == 0: report("Raise master and preview volume to hear this test.")
-      elif builtins.len > 0: request(builtins[0],previewLoad)
+      elif songs.len > 0: request(current,previewLoad)
+      else: fx(3,pref.menu)
     of "image":
       pickBackdrop()
       dirty()
     of "library": changePage(libraryPage)
     of "duel": changePage(duelPage)
     of "rules":
+      useHostRules = false
+      tellPeer()
       tab = 1
       changePage(configPage)
     of "config":
@@ -269,6 +295,7 @@ proc action(cmd: string) =
     of "userdir": singleton("OS").call("shell_open", userDir)
     of "profile":
       tab = profileTab
+      refreshMigration()
       changePage(configPage)
     of "tapes":
       refreshTapes()
@@ -287,10 +314,17 @@ proc action(cmd: string) =
       settingsPage = 0
       endPreview()
       tab = i
+      if tab == profileTab: refreshMigration()
     of "number": beginNumber(i)
     of "option": adjust(abs(i)-1, if i < 0: -1 else: 1)
     of "setprofile":
       if not connected: applyProfile((data.selected+1) mod data.profiles.len)
+    of "rename":
+      if not connected and nameEntry.strip.len > 0 and nameEntry.strip.len <= 64 and
+          nameEntry.find({'\0'..'\31','\127'}) < 0:
+        pref.name = nameEntry.strip
+        nameEntry = ""
+        persist()
     of "addprofile":
       if not connected and nameEntry.strip.len > 0 and data.profiles.len < 16:
         var copy = pref
@@ -305,10 +339,12 @@ proc action(cmd: string) =
           applyProfile(0)
         else: confirmDelete = true
     of "migrate":
-      if data.profiles.len < 16 and not connected:
-        data.profiles.add migrate(legacyDir, songs)
-        applyProfile(data.profiles.high)
-        report("Imported settings as a new profile")
+      if migrationIndex in 0..<migrationItems.len:
+        copyProfile(migrationItems[migrationIndex].path)
+    of "migrationSource":
+      if migrationItems.len > 0:
+        migrationIndex = (migrationIndex+i+migrationItems.len) mod migrationItems.len
+    of "findProfiles": refreshMigration()
     of "name": edit = nameField
     of "options", "filters","mods":
       popover = cmd
@@ -411,8 +447,31 @@ proc action(cmd: string) =
       net = if cmd == "host": hostPeer(pref.name) else: joinPeer(pref.name, address)
       tellPeer()
     of "disconnect": disconnect()
+    of "matchRules":
+      if connected and not net.hosting and net.phase == ppLobby and net.sameMap:
+        sharedRules = duelRules(net.remoteRules)
+        useHostRules = true
+        tellPeer()
+    of "downloadMap":
+      if connected and not net.hosting:
+        var found = false
+        for i,s in songs:
+          if s.fingerprint == net.remoteFingerprint:
+            if i notin matchesIdx: clearFilters()
+            choose(i)
+            found = true
+            break
+        if not found: discard net.requestMap()
+    of "shareMap":
+      if net.mapRequested and songs.len > 0:
+        try:
+          if not net.sendMapData(shareMap(current)): report("Map transfer cancelled")
+        except CatchableError as err:
+          net.declineMap()
+          report(err.msg)
+    of "denyMap": net.declineMap()
     of "ready":
-      if net != nil and net.matched and not net.locked:
+      if net != nil and net.matched and not net.locked and not net.transferring:
         if not net.ready: request(current, duelLoad)
         else: net.toggleReady()
     of "rematch":
@@ -630,6 +689,7 @@ proc input(n, e: Gd) =
     let scale = if page==playing and not outro: 1.0 else: menuScale
     pointerX = 640+(p.x.float-viewW/2)/scale
     pointerY = 360+(p.y.float-viewH/2)/scale
+    if kind == "InputEventMouseButton" and volumeWheel(e): return
     if pointerHold and kind in ["InputEventMouseButton","InputEventScreenTouch"] and not e.call("is_pressed").boolean:
       held = ""
       pointerHold = false

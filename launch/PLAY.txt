@@ -1,0 +1,56 @@
+SYLPHIA   /   Windows x64   /   0.6.0
+
+Extract the entire ZIP into its own folder and run Sylphia.exe.
+Keep Sylphia.pck and sylphia.dll beside it. No editor is needed.
+
+YOUR FIRST SONG
+
+This release includes no songs. Open Discover to browse the offline legacy
+Rhythia catalogue. Installing a map needs an internet connection and an
+available download. Or press I to import your existing library. Link keeps
+the files in place. Copy makes an independent copy. You can also drop a map
+or folder onto the library.
+
+To bring over settings, open Settings > Profiles, select your old profile
+and choose Import settings. You can also drop a settings file onto that page.
+Rename changes only the active profile's name. Save as new profile makes
+another profile with your current preferences.
+
+PLAY
+
+Move onto each note as it reaches the playfield. No clicks required.
+The angle points toward the next note. Every ten consecutive hits adds
+one multiplier level, up to 16x at hit 150. A perfect run earns seven stars.
+
+Enter           Play the selected map
+Ctrl + O        Settings
+M               Mods
+P / B           Preview / Radio
+Alt + wheel     Master volume, or hover a mixer row and scroll with Alt
+Alt + Shift     Scroll for gameplay music
+Alt + Ctrl      Scroll for effects
+Alt + Ctrl + Shift   Scroll for radio and preview music
+Space           Skip a break or the end of a song
+Esc             Tap to pause, hold to leave
+R               Hold to restart a solo run
+F11             Fullscreen
+
+DUELS
+
+Use the same build and a trusted LAN or private VPN. Host a duel or join
+by IPv4 address. The guest follows the host's map when available. Choose
+Get host map to request a missing chart and its music (48 MiB maximum).
+The host must approve. Only share content you have permission to send.
+Choose Use host rules for this duel to match settings, then both press Ready.
+Private duels are unranked.
+
+PRIVACY
+
+Profiles, imported maps and replays are stored in %APPDATA%\Sylphia.
+Online access permits optional artwork lookup, catalogue refresh and
+downloads. Cover lookup can send song metadata to MusicBrainz. Discord
+presence can show activity, song and artist to others. Disable these options
+in Settings. Direct duels reveal your network address to the other player.
+
+https://darx699.itch.io/sylphia
+https://discord.gg/JWrMKjJszS

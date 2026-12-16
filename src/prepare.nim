@@ -32,6 +32,8 @@ proc processJob() {.thread.} =
         reply.audio = move reply.chart.audio
       else:
         reply.audio = reply.chart.readAudio()
+      if j.token != generation.load(): continue
+      reply.chart.resolveRecording(reply.audio)
     except CatchableError as err:
       reply.error = err.msg
     if j.token == generation.load(): output.send(move reply)

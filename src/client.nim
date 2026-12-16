@@ -4,7 +4,7 @@ import std/[algorithm, math, os, random, sets, strutils, tables, times]
 from std/unicode import Rune, toUTF8, runeSubStr, runeLen
 import redot, canvas, sound, charts, libraryworker, profile, rhythm, replays, peer, album
 import trail, sources, bulk, presence, colorpair
-import importer, migration, catalog, worlds, prepare
+import importer, migration, catalog, worlds, prepare, mapshare
 
 type
   LoadMode = enum idleLoad, soloLoad, queueLoad, tapeLoad, duelLoad, previewLoad
@@ -42,6 +42,9 @@ var
   edit: Field
   data: SaveData
   userDir, savePath, legacyDir: string
+  hostChoice: string
+  useHostRules: bool
+  sharedRules: Rules
   songs, builtins, queue: seq[Song]
   matchesIdx: seq[int]
   selected, scroll, sortBy, filterDiff, tab, screenFrame: int
@@ -158,8 +161,9 @@ proc changePage(next: Page) =
     path.clear()
     if mode == 1: singleton("Input").call("set_mouse_mode",0)
   singleton("Input").call("set_mouse_mode", mode)
+proc lobbyRules(): Rules = (if useHostRules: sharedRules else: pref.rules)
 proc tellPeer() =
-  if songs.len != 0: net.selectMap(current.title, current.fingerprint, pref.rules.rulesKey)
+  if songs.len != 0: net.selectMap(current.title, current.fingerprint, lobbyRules().rulesKey)
 
 func diffName(s: Song): string =
   ["Unrated", "Easy", "Medium", "Hard", "Logic", "Amogus"][clamp(s.difficulty+1, 0, 5)]
@@ -220,6 +224,7 @@ proc scan() =
   scanning = true
 proc orderRadio()
 proc updateLibrary(lib: sink Library) =
+  hostChoice = ""
   let fp = if songs.len > 0: current.fingerprint else: ""
   songs = builtins
   var known: HashSet[string]
@@ -244,6 +249,8 @@ proc refreshTapes() =
   tapeStart = 0
 
 proc disconnect() =
+  hostChoice = ""
+  useHostRules = false
   if net != nil: net.close()
   net = nil
 proc leavePlay() =
@@ -277,7 +284,7 @@ proc prepareNoteAngles()
 proc launch(watch = false, duel = false) =
   outro = false
   practiceLead = 0
-  let rules = if watch: replay.rules else: pref.rules
+  let rules = if watch: replay.rules elif duel: lobbyRules() else: pref.rules
   practice = not duel and not watch and pref.practiceMs > 0
   var startUs = 0'i64
   if practice:

@@ -114,6 +114,31 @@ suite "Profiles and personal bests":
     poor.step(60000,0,0)
     check not p.updateBest("song",poor)
 
+  test "profile upgrades keep 4x bests while new runs have a separate 16x key":
+    let dir = createTempDir("profile-scoring-", "", getAppDir())
+    defer: removeDir(dir)
+    let path = dir/"save.json"
+    var d = SaveData(version: 1, profiles: @[fresh("Old")])
+    let newKey = bestKey("song", defaultRules())
+    let oldKey = newKey.replace(";scoring:3",";scoring:2")
+    check oldKey != newKey
+    d.profiles[0].bests[oldKey] = Best(score: 17150,passed:true)
+    d.writeData(path)
+    let old = parseFile(path)
+    old["profiles"][0]["rules"].delete("fourXScoring")
+    writeFile(path,$old)
+    d = loadData(path)
+    check d.profiles[0].rules.scoringVersion == 3 and newKey notin d.profiles[0].bests
+    var s = newSession(newSeq[Note](100),d.profiles[0].rules)
+    s.step(0,0,0)
+    check d.profiles[0].updateBest("song",s)
+    d.writeData(path)
+    let p = loadData(path).profiles[0]
+    check p.bests[oldKey].score == 17150 and p.bests[newKey].score == 28000
+    var stale = p
+    stale.rules.fourXScoring = true
+    check not stale.valid
+
   test "older saves gain the empty playfield and respect later customisation":
     let dir = createTempDir("profile-", "", getAppDir())
     defer: removeDir(dir)

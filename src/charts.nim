@@ -179,6 +179,7 @@ proc vulnus(data: string): Chart =
                     n{"_time"}.getFloat(NaN) * 1_000_000.0, 1)
   result.finalize()
 
+include credits
 include chart_images
 include chart_sspm
 include chart_phxm

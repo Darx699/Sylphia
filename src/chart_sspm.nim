@@ -160,6 +160,10 @@ proc parseSspm*(data: string, withAudio = true): Chart =
     result.song.id = name()
     result.song.title = name()
     result.recordingName = name()
+    # Some SS+ writers always serialize their template in this field.
+    # Preserve the map name and defer incomplete credits to the loader.
+    if splitCredits(result.recordingName) == default(TrackCredits):
+      result.recordingName = ""
     let authors = bounded(2, 4096)
     for i in 0..<authors:
       if i > 0: result.song.creator.add ", "

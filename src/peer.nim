@@ -5,14 +5,19 @@ from std/unicode import validateUtf8, runes, add
 
 const
   defaultPeerPort* = 38471
+  maxMapBytes* = 48 * 1024 * 1024
+  chunkSize = 32 * 1024
+  transferBudget = 4 * (chunkSize + 48)
   maxFrame = 1024
   maxPending = 16384
   countdownMs = 3000
   timeoutMs = 10000
   maxClock = 100_000_000_000_000'i64
-  wireVersion = "SYLPHIA/1"
+  wireVersion = "SYLPHIA/2"
 
 type
+  Transfer = enum
+    mtIdle, mtRequested, mtOffer, mtSending, mtReceiving, mtComplete
   PeerPhase* = enum
     ppOffline, ppListening, ppConnecting, ppLobby, ppCountdown, ppPlaying, ppResults
   Stats* = object
@@ -32,6 +37,10 @@ type
     deadline, lastHeard, lastSent, lastPing, pingAt, startAt, rateWindow: int64
     samples, packetCount: int
     latency: array[8, tuple[rtt, offset: int64]]
+    transfer: Transfer
+    fileData, scratch: string
+    requestId, fileSize, offset, chunkLeft: int
+    transferDeadline: int64
 
 proc nowMs(): int64 = getMonoTime().ticks div 1_000_000
 
@@ -42,6 +51,25 @@ proc untilStartMs*(p: Peer): int =
 proc locked*(p: Peer): bool =
   ## Prevent UI changes during the short final handshake or a running match.
   p != nil and (p.arming or p.phase in {ppCountdown, ppPlaying})
+
+proc sameMap*(p: Peer): bool =
+  p != nil and p.fingerprint.len > 0 and p.fingerprint == p.remoteFingerprint
+
+proc mapRequested*(p: Peer): bool = p != nil and p.transfer == mtOffer
+
+proc transferring*(p: Peer): bool =
+  p != nil and p.transfer notin {mtIdle, mtComplete}
+
+proc mapProgress*(p: Peer): float =
+  if p != nil and p.fileSize > 0: p.offset / p.fileSize else: 0.0
+
+proc clearTransfer(p: Peer) =
+  p.transfer = mtIdle
+  reset p.fileData
+  p.fileSize = 0
+  p.offset = 0
+  p.chunkLeft = 0
+  p.transferDeadline = 0
 
 proc stop(p: Peer, reason: string) =
   if p.isNil: return
@@ -56,6 +84,7 @@ proc stop(p: Peer, reason: string) =
   p.matched = false
   p.ready = false
   p.remoteReady = false
+  p.clearTransfer()
   p.message = reason
 
 proc close*(p: Peer) = p.stop("Disconnected")
@@ -147,27 +176,32 @@ proc joinPeer*(name, address: string): Peer =
 
 proc queue(p: Peer, line: string) =
   if not p.connected: return
-  if line.len > maxFrame or p.pending.len + line.len + 1 > maxPending:
+  if line.len > maxFrame or p.pending.len + line.len + 1 > maxPending + transferBudget:
     p.stop("Peer too slow")
     return
   p.pending.add(line)
   p.pending.add('\n')
 
 proc refresh(p: Peer) =
-  p.matched = p.fingerprint.len > 0 and p.fingerprint == p.remoteFingerprint and
-              p.rules == p.remoteRules
+  p.matched = p.sameMap and p.rules == p.remoteRules
   if p.phase == ppLobby:
     p.message =
-      if p.fingerprint.len == 0: "Select a map"
+      if p.transfer == mtOffer: "Guest requested this map"
+      elif p.transfer == mtRequested: "Waiting for host approval"
+      elif p.transfer == mtSending: "Sending map"
+      elif p.transfer == mtReceiving: "Downloading map"
+      elif p.transfer == mtComplete: "Verifying map"
+      elif p.fingerprint.len == 0: "Select a map"
       elif p.remoteFingerprint.len == 0: "Waiting for map"
       elif p.remoteFingerprint != p.fingerprint: "Choose the same map"
       elif not p.matched: "Match gameplay settings"
       elif p.ready and p.remoteReady: "Synchronizing clocks..."
-      elif p.ready: "Waiting for opponent"
+      elif p.ready: "Map matched · waiting for ready"
       elif p.remoteReady: "Opponent ready"
       else: "Ready to play"
 
 proc sendMap(p: Peer) =
+  if not p.connected: return
   inc p.localRevision
   p.mapRevision = p.localRevision
   p.queue("M\t" & $p.localRevision & "\t" & p.title & "\t" & p.fingerprint & "\t" & p.rules)
@@ -180,7 +214,11 @@ proc selectMap*(p: Peer, title, fingerprint, rules: string) =
     p.stop("Invalid map or gameplay signature")
     return
   let label = clean(title, 192)
-  if p.title == label and p.fingerprint == fingerprint and p.rules == rules: return
+  # A display-only rename or library refresh cannot invalidate the shared map.
+  if p.fingerprint == fingerprint and p.rules == rules and fingerprint.len > 0:
+    p.title = label
+    return
+  if p.hosting: p.clearTransfer()
   p.title = label
   p.fingerprint = fingerprint
   p.rules = rules
@@ -189,8 +227,63 @@ proc selectMap*(p: Peer, title, fingerprint, rules: string) =
   p.sendMap()
   p.refresh()
 
+proc requestMap*(p: Peer): bool =
+  ## Guest explicitly asks for the exact revision advertised by the host.
+  if p == nil or p.hosting or p.phase != ppLobby or p.locked or p.sameMap or
+      p.transfer != mtIdle or p.remoteFingerprint.len != 64 or
+      not p.remoteFingerprint.allCharsInSet(HexDigits): return false
+  inc p.requestId
+  p.transfer = mtRequested
+  p.transferDeadline = nowMs() + 90_000
+  p.queue("X\t" & $p.requestId & "\t" & $p.remoteRevision & "\t" & p.remoteFingerprint)
+  p.refresh()
+  p.connected
+
+proc declineMap*(p: Peer) =
+  if not p.mapRequested: return
+  p.queue("N\t" & $p.requestId)
+  p.clearTransfer()
+  p.refresh()
+
+proc sendMapData*(p: Peer, data: sink string): bool =
+  ## The host application supplies bytes only after accepting the request.
+  if not p.mapRequested or p.phase != ppLobby or p.locked: return false
+  if data.len notin 1..maxMapBytes:
+    p.declineMap()
+    return false
+  p.fileSize = data.len
+  p.fileData = move data
+  p.transfer = mtSending
+  p.transferDeadline = nowMs() + 30_000
+  p.queue("B\t" & $p.requestId & "\t" & p.fingerprint & "\t" & $p.fileSize)
+  p.refresh()
+  p.connected
+
+proc takeMapData*(p: Peer, data: var string): bool =
+  ## The caller must parse and hash-check these untrusted bytes before installation.
+  if p == nil or p.transfer != mtComplete: return false
+  data = move p.fileData
+  p.clearTransfer()
+  p.refresh()
+  true
+
+proc queueChunks(p: Peer, now: int64) =
+  # Keep enough headroom for ordinary frames and interleave heartbeats.
+  while p.transfer == mtSending and p.pending.len + chunkSize + 48 <= transferBudget:
+    let n = min(chunkSize, p.fileSize - p.offset)
+    p.queue("D\t" & $p.requestId & "\t" & $n)
+    if not p.connected: return
+    let at = p.pending.len
+    p.pending.setLen(at+n)
+    copyMem(addr p.pending[at], addr p.fileData[p.offset], n)
+    p.offset += n
+    p.transferDeadline = now + 30_000
+    if p.offset == p.fileSize:
+      p.clearTransfer()
+      p.refresh()
+
 proc toggleReady*(p: Peer) =
-  if p == nil or p.phase != ppLobby or not p.matched or p.arming: return
+  if p == nil or p.phase != ppLobby or not p.matched or p.arming or p.transferring: return
   p.ready = not p.ready
   inc p.localRevision
   p.queue("R\t" & $p.localRevision & "\t" & $p.remoteRevision & "\t" & $p.ready.int)
@@ -261,8 +354,10 @@ proc processLine(p: Peer, line: string, now: int64) =
   if now - p.rateWindow >= 1000:
     p.rateWindow = now
     p.packetCount = 0
-  inc p.packetCount
-  valid(p.packetCount <= 160)
+  # Binary frames have a separate exact-size, per-poll byte budget.
+  if not line.startsWith("D\t"):
+    inc p.packetCount
+    valid(p.packetCount <= 160)
   let f = line.split('\t', maxsplit = 10)
   if p.phase == ppConnecting:
     valid(f.len == 2 and f[0] == wireVersion and f[1].len > 0 and clean(f[1], 48) == f[1])
@@ -271,12 +366,49 @@ proc processLine(p: Peer, line: string, now: int64) =
     p.refresh()
     return
   case f[0]
+  of "X":
+    valid(f.len == 4 and p.hosting and p.phase == ppLobby and not p.arming)
+    let id = number(f[1],1_000_000_000).int
+    let target = number(f[2],1_000_000_000).int
+    valid(id > p.requestId and p.transfer == mtIdle)
+    p.requestId = id
+    if target notin p.mapRevision..p.localRevision or p.fingerprint.len != 64 or
+        f[3] != p.fingerprint or p.sameMap:
+      p.queue("N\t" & $id)
+    else:
+      p.transfer = mtOffer
+      p.transferDeadline = now + 60_000
+      p.refresh()
+  of "N":
+    valid(f.len == 2 and not p.hosting)
+    let id = number(f[1],1_000_000_000).int
+    valid(id in 1..p.requestId)
+    # A refused request can arrive just after the advertised map changed.
+    if id == p.requestId and p.transfer == mtRequested:
+      p.clearTransfer()
+      p.refresh()
+      p.message = "Host declined the map request"
+  of "B":
+    valid(f.len == 4 and not p.hosting and p.phase == ppLobby and
+          p.transfer == mtRequested and f[2] == p.remoteFingerprint and
+          number(f[1],1_000_000_000) == p.requestId)
+    p.fileSize = number(f[3],maxMapBytes).int
+    valid(p.fileSize > 0)
+    p.transfer = mtReceiving
+    p.transferDeadline = now + 30_000
+    p.refresh()
+  of "D":
+    valid(f.len == 3 and not p.hosting and p.phase == ppLobby and
+          p.transfer == mtReceiving and number(f[1],1_000_000_000) == p.requestId)
+    p.chunkLeft = number(f[2],chunkSize).int
+    valid(p.chunkLeft == min(chunkSize, p.fileSize-p.offset))
   of "M":
     valid(f.len == 5 and p.phase in {ppLobby, ppResults})
     let revision = number(f[1], 1_000_000_000).int
     valid(revision > p.remoteRevision and f[2] == clean(f[2], 192) and
           f[3] == clean(f[3], 128) and f[4] == clean(f[4], 512))
     p.remoteRevision = revision
+    if not p.hosting: p.clearTransfer()
     p.remoteTitle = f[2]
     p.remoteFingerprint = f[3]
     p.remoteRules = f[4]
@@ -337,21 +469,38 @@ proc processLine(p: Peer, line: string, now: int64) =
   else: valid(false)
 
 proc readFrames(p: Peer, now: int64) =
-  var buffer: array[4096, char]
-  let received = p.socket.recv(addr buffer[0], buffer.len)
+  let budget = if p.transfer in {mtRequested, mtReceiving}: transferBudget else: 4096
+  if p.scratch.len < budget: p.scratch.setLen(budget)
+  let received = p.socket.recv(addr p.scratch[0], budget)
   if received < 0 and wouldBlock(): return
   if received <= 0:
     p.stop("Opponent disconnected")
     return
-  for i in 0..<received:
-    if buffer[i] == '\n':
+  var i = 0
+  while i < received:
+    if p.chunkLeft > 0:
+      let n = min(p.chunkLeft,received-i)
+      p.fileData.setLen(p.offset+n)
+      copyMem(addr p.fileData[p.offset],addr p.scratch[i],n)
+      p.offset += n
+      p.chunkLeft -= n
+      i += n
+      p.lastHeard = now
+      p.transferDeadline = now + 30_000
+      if p.offset == p.fileSize:
+        p.transfer = mtComplete
+        p.transferDeadline = 0
+        p.refresh()
+      continue
+    if p.scratch[i] == '\n':
       p.processLine(p.input, now)
       if not p.connected: return
       p.input.setLen(0)
       p.lastHeard = now
     else:
       valid(p.input.len < maxFrame)
-      p.input.add(buffer[i])
+      p.input.add(p.scratch[i])
+    inc i
 
 proc flush(p: Peer) =
   if p.pending.len == 0: return
@@ -401,6 +550,11 @@ proc poll*(p: Peer) =
       if not p.connected: return
     p.readFrames(now)
     if not p.connected: return
+    if p.transferDeadline > 0 and now >= p.transferDeadline:
+      if p.mapRequested: p.declineMap()
+      else:
+        p.stop("Map transfer timed out")
+        return
     let interval = if p.samples < 3: 120 else: 1000
     if now - p.lastPing >= interval and p.pingAt == 0:
       p.lastPing = now
@@ -410,14 +564,16 @@ proc poll*(p: Peer) =
       p.stop("No response from opponent")
       return
     if p.hosting and p.phase == ppLobby and p.ready and p.remoteReady and
-       p.matched and not p.arming and p.samples >= 3:
+       p.matched and not p.arming and not p.transferring and p.samples >= 3:
       p.arming = true
       p.deadline = now + timeoutMs
       p.queue("A\t" & $p.remoteRevision)
     if p.phase == ppCountdown and now >= p.startAt:
       p.phase = ppPlaying
       p.message = "Playing"
-    if p.connected: p.flush()
+    if p.connected:
+      p.queueChunks(now)
+      p.flush()
   except ValueError:
     p.stop("Incompatible or invalid duel data")
   except CatchableError:

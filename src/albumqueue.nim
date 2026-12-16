@@ -7,7 +7,7 @@ const
   RemoteLimit = 3*1024*1024
   MaxPending = 16
   SylphiaCoverContact {.strdefine.} = ""
-  ClientAgent = "Sylphia/0.4.0" & (if SylphiaCoverContact.len > 0:
+  ClientAgent = "Sylphia/0.6.0" & (if SylphiaCoverContact.len > 0:
       " (" & SylphiaCoverContact & ")" else: " (Windows rhythm game)")
 
 type

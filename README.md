@@ -4,7 +4,7 @@ A desktop rhythm game for Redot 26.2 on Windows x64. The game runs in a native N
 
 ## Play
 
-Run **Sylphia.exe** in the Windows folder. Keep the DLL, PCK and songs folder together. The console wrapper is for diagnostics. No editor or Nim installation is needed to play.
+Extract the entire Windows ZIP and run **Sylphia.exe**. The first public build ships without songs. Open Discover to browse the offline legacy catalogue and download available maps, or press I to import your library. Keep the DLL and PCK beside the executable.
 
 Move the cursor onto each approaching note as it reaches you. You don't need to click. The default uses relative mouse movement. Settings also supports absolute input, sensitivity, timing offset, note size, speed, hitbox, health modifiers, a reduced-motion mode and visual guides. To practise, open **Settings → Gameplay → No fail**.
 
@@ -16,6 +16,8 @@ Move the cursor onto each approaching note as it reaches you. You don't need to 
 | B | Start radio or reopen its controls |
 | Tab, Shift+Tab, Enter | Move focus and activate controls |
 | Ctrl+O | Toggle settings from the library and other menus |
+| Alt + wheel | Master volume, or the mixer row under the pointer |
+| Alt + Shift / Ctrl / Ctrl + Shift with wheel | Music / effects / previews and radio |
 | I, M, H | Import songs, open Mods, open help |
 | Esc | Tap to pause or resume a solo. Hold for 0.85 seconds to leave a run |
 | R during play | Hold for 0.55 seconds to restart solo |
@@ -34,7 +36,7 @@ The filter beside search has separate **Favourites first** and **Liked only** ch
 
 The native Redot camera and MultiMesh render the 3D notes. See [settings](docs/settings.md) for all control groups.
 
-Each hit is worth 50 points. The 10th, 20th and 30th consecutive hits raise the multiplier to 2×, 3× and 4×. Missing resets the multiplier. Earn the first six stars by hitting 15%, 30%, 45%, 60%, 75% and 90% of all notes in the chart. The seventh requires a perfect finish. [Scoring details](docs/rhythm.md)
+Each hit starts at 50 points. Every ten consecutive hits adds a multiplier level, up to 16× at hit 150. A miss resets the multiplier. The first six stars arrive at 15%, 30%, 45%, 60%, 75% and 90% of the chart. The seventh requires a perfect finish. [Scoring details](docs/rhythm.md)
 
 **Duel** connects two players directly. One hosts and one enters the host's IPv4 address. Use a trusted LAN or private VPN. Both players need matching chart files, music and rules. Select Ready on both computers. The default TCP port is 38471. [Connection details and limitations](docs/peer.md)
 
@@ -83,4 +85,6 @@ Current differences include English, French and Spanish interface coverage, a sm
 
 ## Credits and distribution
 
-Original project copyright 2022 Basil under [MIT](LICENSE.txt). Lato fonts use the SIL Open Font License. Redot and Nim notices are under docs. The included chart audio, effects and world textures come from the local project. The three album covers are display artwork from the artists' release pages, referenced in [credits](docs/artwork.md). The software license does not grant blanket redistribution rights to music or artwork. Review those rights and sign the build before any public release.
+The [Sylphia Noncommercial License](LICENSE.txt) permits noncommercial mods and redistribution of original Sylphia work. The original project portions by Basil remain under [MIT](docs/Basil-MIT.txt). Lato, Redot, Nim and Phosphor have separate notices.
+
+Run `./package-itch.ps1 -Redot <editor path>` for the public Windows archive. It builds from a clean resource list, includes feedback sounds and the offline MapDB index, and excludes development songs, album covers, servers and diagnostic tools. The regular developer export still includes the local fixtures described in [credits](docs/artwork.md). Keep those builds private.

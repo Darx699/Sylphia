@@ -57,26 +57,26 @@ suite "Sylphia song simulation":
     r.scaleWindow = false
     check r.effectiveWindowUs == 44_000
 
-  test "50 points at 1x, 2x on hit 10, 3x on hit 20, 4x on hit 30":
-    let notes = (0 .. 99).toSeq.mapIt(note(int64(it) * 100_000))
+  test "every tenth hit increases the multiplier through 16x at hit 150":
+    let notes = (0 .. 199).toSeq.mapIt(note(int64(it) * 100_000))
     var s = newSession(notes)
-    check s.perfectScore == 17_150
-    for i in 1 .. 70:
+    check s.perfectScore == 100_750 and s.rules.rulesKey.endsWith(";scoring:3")
+    for i in 1 .. 170:
       let before = s.score
       s.step(notes[i-1].timeUs, 1, 1)
-      let level = if i < 10: 1 elif i < 20: 2 elif i < 30: 3 else: 4
+      let level = min(16, 1 + i div 10)
       check s.level == level and s.combo == i
       check s.score == before + 50 * level
-      if i in [9, 10, 19, 20, 29, 30]:
+      if i mod 10 in [9,0]:
         let progress = s.levelProgress
         s.recordPause()
         check s.level == level and s.levelProgress == progress and s.combo == i
-    check s.level == 4 and s.levelProgress == 10 and s.pauses == 6
+    check s.level == 16 and s.levelProgress == 10 and s.pauses == 34
     let before = s.score
-    s.step(7_060_000, 1, 1)
+    s.step(17_060_000, 1, 1)
     check s.level == 1 and s.combo == 0 and s.levelProgress == 0
-    check s.score == before and s.maxCombo == 70
-    s.step(7_100_000, 1, 1)
+    check s.score == before and s.maxCombo == 170
+    s.step(17_100_000, 1, 1)
     check s.score == before + 50 and s.combo == 1
     s = newSession(notes)
     check s.score == 0 and s.pauses == 0 and s.level == 1 and s.energy == 5
@@ -128,12 +128,29 @@ suite "Sylphia song simulation":
     r.windowUs = 180_000
     r.hitbox = 2.5
     for (count, score) in [(9, 450), (10, 550), (19, 1450), (20, 1600),
-                           (29, 2950), (30, 3150), (31, 3350), (100, 17150)]:
+                           (29, 2950), (30, 3150), (31, 3350), (39, 4950), (40, 5200),
+                           (100, 28000), (149, 59950), (150, 60750), (151, 61550), (200, 100750)]:
       var s = newSession(newSeqWith(count, note(1)), r)
       check s.perfectScore == score
       s.step(1, 1, 1)
       check s.score == score and s.stars == 7
-    check r.pointsPerHit(10) == 200 and r.pointsPerHit() == 50
+    check r.pointsPerHit(10) == 500 and r.pointsPerHit() == 50
+    check r.pointsPerHit(16) == 800 and r.pointsPerHit(99) == 800
+
+  test "scoring version 2 retains its original 4x ceiling and resets on misses":
+    var r = defaultRules()
+    r.fourXScoring = true
+    check r.rulesKey.endsWith(";scoring:2") and r.pointsPerHit(16) == 200
+    var s = newSession(newSeqWith(100, note(1)), r)
+    check s.perfectScore == 17_150
+    for i in 0..<98: s.applyOutcome(i,true,1)
+    s.recordPause()
+    check s.level == 4 and s.levelProgress == 10 and s.combo == 98
+    s.applyOutcome(98,false,1)
+    s.applyOutcome(99,true,1)
+    check s.level == 1 and s.score == 16_800 and s.stars == 6
+    r.legacyScoring = true
+    check not r.valid
 
   test "legacy replay multiplier boundaries, miss, pause and reset":
     let notes = (0 .. 99).toSeq.mapIt(note(int64(it) * 100_000))

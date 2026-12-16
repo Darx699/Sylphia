@@ -6,6 +6,8 @@ The game uses [Discord's desktop RPC protocol](https://docs.discord.com/develope
 
 ## Application identity
 
+The two activity buttons link to [Download Sylphia](https://darx699.itch.io/sylphia) and [Join Discord](https://discord.gg/JWrMKjJszS). The compatibility fallback omits buttons if Discord rejects optional fields.
+
 Sylphia connects to application **1346947564112707614**. Discord supplies the application title. The game sends the next two lines and starts a fresh elapsed timer when the activity changes.
 
 | Activity | Details | State |

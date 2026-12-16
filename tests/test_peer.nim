@@ -134,9 +134,106 @@ suite "Sylphia direct peer":
       raw.send("SYL")
       a.poll()
       check a.phase == ppConnecting
-      raw.send("PHIA/1\tGuest\n")
+      raw.send("PHIA/2\tGuest\n")
       waitUntil(a, a, a.phase == ppLobby)
       raw.send(input)
       waitUntil(a, a, a.phase == ppOffline)
       raw.close()
       check a.message.contains("invalid")
+
+  test "host selects before a guest connects and matching title aliases stay ready":
+    let a = hostPeer("Host", 0, "127.0.0.1")
+    a.selectMap("A",repeat('a',64),"standard")
+    let b = joinPeer("Guest","127.0.0.1:" & $a.port)
+    defer:
+      a.close()
+      b.close()
+    b.selectMap("Different label",repeat('a',64),"standard")
+    waitUntil(a,b,a.matched and b.matched)
+    check a.sameMap and b.sameMap
+    check not b.requestMap()
+    a.toggleReady()
+    waitUntil(a,b,b.remoteReady)
+    a.selectMap("Updated label",repeat('a',64),"standard")
+    check a.ready and b.remoteReady
+
+  test "map requests require consent, stream arbitrary binary and complete once":
+    let (a,b) = paired()
+    defer:
+      a.close()
+      b.close()
+    a.selectMap("Host map",repeat('e',64),"standard")
+    waitUntil(a,b,b.remoteTitle == "Host map" and a.phase == ppLobby)
+    check not a.sendMapData("unsolicited")
+    check not a.requestMap()
+    check b.requestMap()
+    check not b.requestMap()
+    waitUntil(a,b,a.mapRequested)
+    check not b.sendMapData("wrong direction")
+    a.declineMap()
+    waitUntil(a,b,not b.transferring)
+    check not a.mapRequested
+    check b.message.contains("declined")
+    check b.requestMap()
+    waitUntil(a,b,a.mapRequested)
+    check not a.sendMapData("")
+    waitUntil(a,b,not b.transferring)
+    check b.requestMap()
+    waitUntil(a,b,a.mapRequested)
+    let content = repeat("\0D\t1\t20\n\xff\rM\t2\tx\n",210001)
+    var received:string
+    check a.sendMapData(content)
+    check not a.mapRequested
+    waitUntil(a,b,b.mapProgress > 0)
+    check b.transferring and not b.takeMapData(received)
+    waitUntil(a,b,b.mapProgress == 1)
+    check b.takeMapData(received)
+    check not b.takeMapData(received)
+    check received == content
+    b.selectMap("Downloaded",repeat('e',64),"standard")
+    waitUntil(a,b,a.matched and b.matched)
+
+  test "host selection changes invalidate requested and partially downloaded maps":
+    let (a,b) = paired()
+    defer:
+      a.close()
+      b.close()
+    a.selectMap("First",repeat('a',64),"standard")
+    waitUntil(a,b,b.remoteTitle == "First")
+    check b.requestMap()
+    waitUntil(a,b,a.mapRequested)
+    a.selectMap("Second",repeat('b',64),"standard")
+    waitUntil(a,b,b.remoteTitle == "Second")
+    check not b.transferring and not a.mapRequested
+    check not a.sendMapData("out of date")
+    check b.requestMap()
+    waitUntil(a,b,a.mapRequested)
+    check a.sendMapData(repeat('z',3*1024*1024))
+    waitUntil(a,b,b.mapProgress > 0)
+    a.selectMap("Third",repeat('c',64),"standard")
+    waitUntil(a,b,b.remoteTitle == "Third")
+    check not b.transferring and not a.transferring
+    var file:string
+    check not b.takeMapData(file)
+
+  test "guest rejects unsolicited, wrong-revision, oversized and short-chunk offers":
+    let fp = repeat('d',64)
+    for bad in ["B\t1\t" & fp & "\t40\n", "B\t1\t" & repeat('e',64) & "\t40\n",
+                "B\t1\t" & fp & "\t" & $(maxMapBytes+1) & "\n",
+                "B\t1\t" & fp & "\t40\nD\t1\t39\n"]:
+      let raw = newSocket(buffered=false)
+      raw.bindAddr(Port(0),"127.0.0.1")
+      raw.listen()
+      let b = joinPeer("Guest","127.0.0.1:" & $raw.getLocalAddr()[1].int)
+      var server: owned(Socket)
+      raw.accept(server)
+      raw.close()
+      server.send("SYLPHIA/2\tHost\nM\t1\tTest\t" & fp & "\tstandard\n")
+      waitUntil(b,b,b.remoteFingerprint == fp)
+      if bad != "B\t1\t" & fp & "\t40\n":
+        check b.requestMap()
+      server.send(bad)
+      waitUntil(b,b,b.phase == ppOffline)
+      check b.message.contains("invalid")
+      check not b.transferring
+      server.close()

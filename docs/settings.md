@@ -1,5 +1,9 @@
 # Settings and controls
 
+**Alt + mouse wheel** adjusts the master volume in 2% increments. Keep Alt pressed and scroll over a mixer row for finer control. Hold Shift with Alt to target gameplay music, Ctrl with Alt for effects, or both for radio and preview music. During gameplay the overlay shows only the active channel.
+
+In **Profiles**, type a display name and click **Rename** to preserve the current profile's settings, favourites and scores. **Save as new profile** creates another profile. The [migration guide](migration.md) covers importing other clients' settings.
+
 Press **Ctrl+O** from the library or open the gear. Search in English or the active interface language. Search ignores case and common French and Spanish accents. Click a number to type its value. Enter accepts the change and Escape cancels it. Decimal points and commas both work. Use plus and minus for small adjustments and arrows for text choices. The wheel changes the value under the cursor or moves between pages. Tab, Shift+Tab and Enter support keyboard navigation.
 
 **Angled notes** rotates each note toward the next distinct position. Stacked notes share a direction. The final stack stays upright. This defaults on and has no effect on judgement or score.

@@ -132,17 +132,29 @@ proc drawProfileSettings() =
   button(84, 373, 248, 51, "Switch profile", "setprofile", false, not connected and data.profiles.len > 1)
   button(346, 373, 251, 51, if confirmDelete: "Confirm delete" else: "Delete", "delete", false,
     not connected and data.profiles.len > 1)
-  label(662, 279, "New profile", 17, dim)
+  label(662, 279, "Display name", 17, dim)
   field(662, 303, 514, nameEntry, "Enter a display name", "name", edit == nameField)
-  button(662, 373, 514, 51, "Save as new profile", "addprofile", true, not connected and
+  button(662,373,217,51,"Rename","rename",false, not connected and
+    nameEntry.strip.len > 0 and nameEntry.strip != pref.name)
+  button(891, 373, 285, 51, "Save as new profile", "addprofile", true, not connected and
     nameEntry.strip.len > 0 and data.profiles.len < 16)
-  button(60, 537, 401, 50, "Copy old Rhythia 2 settings", "migrate", false,
-    not connected and data.profiles.len < 16)
+  label(62,497,"Import settings",20,white,heavy)
+  label(273,497,"Drop a settings file or profile folder here",16,dim,regular,885)
+  button(60,519,52,48,"←","migrationSource:-1",false,migrationItems.len>1)
+  if migrationIndex in 0..<migrationItems.len:
+    rawCenter(120,550,569,migrationItems[migrationIndex].label.short(56),16,mint)
+  else: center(120,550,569,"No profiles detected",16,dim)
+  button(697,519,52,48,"→","migrationSource:1",false,migrationItems.len>1)
+  button(766,519,155,48,"Refresh","findProfiles")
+  button(935,519,267,48,"Import settings","migrate",true,
+    migrationItems.len > 0 and not connected and data.profiles.len < 16)
   for i,t in targets:
     if (if keyboardNav: i == focus else: t.contains(pointerX,pointerY)):
       if t.action == "migrate":
         label(61, 623, "Imports the active settings and matching favourites into a new profile. Original files stay intact.",
           17, dim, regular, 1128)
+      elif t.action == "rename":
+        label(61,623,"Rename keeps your settings, favourites and scores.",16,dim)
       elif t.action in ["name","addprofile"]:
         rawLabel(61, 623, settingsText("New profiles copy your current settings.",
           "Les nouveaux profils reprennent tes réglages actuels.",

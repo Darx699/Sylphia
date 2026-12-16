@@ -1,8 +1,11 @@
-## Opt-in adapter for the versioned Redot 26.2 Rhythia2 data directory.
-## No writes, automatic discovery, old executable content or profile enumeration.
-import std/[json, math, os, sets, strutils, tables]
+## Read-only adapters for Rhythia Rewrite, Nightly, Phoenix and SS+.
+import std/[algorithm, json, math, os, sets, strutils, tables]
+# The legacy colorset registry keys files by the exact Godot 3 MD5 digest.
+{.push warning[Deprecated]: off.}
+from std/md5 import getMD5
+{.pop.}
 from std/unicode import validateUtf8, runes, add
-import ./[charts, digest, profile, rhythm]
+import ./[charts, colorpair, digest, legacypaths, profile, rhythm]
 
 const
   MiB = 1024 * 1024
@@ -23,7 +26,8 @@ proc boundedRead(path: string, limit: int): string =
   require(f.readBuffer(addr result[0], result.len) == result.len)
 
 proc document(path: string, limit: int): JsonNode =
-  let text = boundedRead(path, limit)
+  var text = boundedRead(path, limit)
+  text.removePrefix("\xEF\xBB\xBF")
   # Bound recursive JSON parsing and the number of array/object elements.
   var escaped, quoted: bool
   var depth, nodes: int
@@ -48,35 +52,27 @@ proc document(path: string, limit: int): JsonNode =
   result = parseJson(text)
   require(result.kind == JObject)
 
-proc activeSettings(folder: string): JsonNode =
-  for filename in ["settings.json", "settings.json.bak"]:
-    try:
-      let doc = document(folder / filename, settingsLimit)
-      let schema = doc{"schema_version"}.getFloat()
-      let values = doc{"settings"}
-      if schema in [1.0, 2.0] and values != nil and values.kind == JObject:
-        return values
-    except CatchableError: discard
-  raise newException(ValueError, "No supported Rhythia 2 settings found")
+proc cleanName(name: string): string =
+  if name.validateUtf8 != -1: return
+  for r in name.runes:
+    if r.int < 32 or r.int in 127..159 or r.int in 0x2028..0x202e or
+        r.int in 0x2066..0x2069: continue
+    let previous = result.len
+    result.add(r)
+    if result.len > 64:
+      result.setLen(previous)
+      break
+  result = result.strip()
 
 proc displayName(folder, id: string): string =
-  if id.len in 1..512 and '\0' notin id:
+  if id.len in 1..512 and '\0' notin id and acceptable(folder / "profiles"):
     let filename = folder / "profiles" / ("k_" & sha256Hex(id) & ".profile.json")
     for path in [filename, filename & ".bak"]:
       try:
         let doc = document(path, settingsLimit)
         if doc{"schema_version"}.getFloat() != 1 or doc{"profile_id"}.getStr() != id:
           continue
-        var value: string
-        for r in doc{"display_name"}.getStr().runes:
-          if r.int < 32 or r.int in 127..159 or r.int in 0x2028..0x202e or
-              r.int in 0x2066..0x2069: continue
-          let previous = value.len
-          value.add(r)
-          if value.len > 64:
-            value.setLen(previous)
-            break
-        value = value.strip()
+        let value = cleanName(doc{"display_name"}.getStr())
         if value.len > 0: return value
       except CatchableError: discard
   "Rhythia 2"
@@ -142,14 +138,8 @@ proc resolveFavorites(folder: string, songs: openArray[Song]): seq[string] =
     let fp = matched.getOrDefault(song.id)
     if fp != "" and not seen.containsOrIncl(fp): result.add fp
 
-proc migrate*(sourceDir: string, songs: openArray[Song] = []): Profile =
-  ## Pass either the old Rhythia2 root or its data/ subdirectory. The caller
-  ## appends this snapshot as a new profile and retains the original profiles.
-  if sourceDir.len == 0 or '\0' in sourceDir:
-    raise newException(ValueError, "Missing Rhythia 2 folder")
-  let folder = if dirExists(sourceDir / "data"): sourceDir / "data" else: sourceDir
-  let v = activeSettings(folder)
-  result = fresh(displayName(folder, v{"selected_profile_id"}.getStr()))
+proc fromNormalized(v: JsonNode, name: string): Profile =
+  result = fresh(name)
   result.rules.speed = v.setting("speed_multiplier", 1, 0.25, 4)
   result.rules.hitbox = v.setting("hitbox_size", 1.14, 0.05, 5)
   result.rules.windowUs = round(v.setting("hit_window_us", 55_000, 5_000, 250_000)).int64
@@ -270,4 +260,5 @@ proc migrate*(sourceDir: string, songs: openArray[Song] = []): Profile =
   result.autoRetry = v{"restart_on_death"}.getBool()
   result.noPause = v{"disable_pausing"}.getBool()
   require(result.valid())
-  result.favorites = resolveFavorites(folder, songs)
+
+include legacysettings

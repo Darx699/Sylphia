@@ -102,7 +102,9 @@ proc cursorTint(): Ink =
   of 2:
     let colors = noteColors(pref)
     rgb(colors[game.first mod colors.len])
-  of 3: [white,mint,lilac,yellow][clamp(game.level-1,0,3)]
+  of 3:
+    let cap = if game.rules.legacyScoring: 8 elif game.rules.fourXScoring: 4 else: MaxLevel
+    [white,mint,lilac,yellow][clamp((game.level-1)*3 div (cap-1),0,3)]
   else: rgb(pref.cursorColor)
 
 proc updateRibbon() =
