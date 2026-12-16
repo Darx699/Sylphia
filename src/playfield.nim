@@ -1,5 +1,6 @@
 ## The camera projects the user's actual OBJ rings. The cursor and optional
 ## grid use the same vertical FOV at the hit plane (z=0).
+import notevisuals
 const
   cameraZ = 3.75
   meshFiles = ["thinnersquirclemesh", "squircle", "square"]
@@ -10,6 +11,7 @@ var
   capacity = 64
   inSong: bool
   noteAngles: seq[float32]
+  visibleRings: seq[int]
   tail, taper, ramp: Gd
   ribbonPath: seq[Point]
   vertices: seq[Vec]
@@ -125,24 +127,9 @@ proc updateRibbon() =
   tail.call("set_points", packedPoints(vertices))
   tail.call("show")
 
-func ringAngle(dx, dy: float): float =
-  # Every mesh has four equivalent sides. Face the nearest edge toward
-  # the next position without turning a ring by more than 45 degrees.
-  if dx == 0 or dy == 0: return 0.0
-  let angle = arctan2(dy, dx)
-  angle - round(angle / (PI / 2)) * (PI / 2)
-
 proc prepareNoteAngles() =
-  # Work from the mirrored session coordinates once. Backwards traversal
-  # gives a whole stack the same angle and leaves the final stack upright.
   noteAngles.setLen(if pref.angledNotes: game.notes.len else: 0)
-  if noteAngles.len == 0: return
-  noteAngles[^1] = 0
-  for i in countdown(game.notes.high - 1, 0):
-    let dx = game.notes[i+1].x - game.notes[i].x
-    let dy = game.notes[i].y - game.notes[i+1].y # Chart Y points down.
-    noteAngles[i] = if dx*dx + dy*dy < 1e-12: noteAngles[i+1]
-                    else: ringAngle(dx,dy).float32
+  for i in 0..<noteAngles.len: noteAngles[i] = jumpAngle(game.notes,i).float32
 
 proc updateNotes() =
   let live = page in {playing, paused}
@@ -170,19 +157,26 @@ proc updateNotes() =
   let drift = parallax()
   camera.call("set_position", vec3((cx-1)*drift, (1-cy)*drift, cameraZ))
   let look = int64(pref.spawnDistance/pref.approach*game.rules.speed*1e6)
-  var count = 0
+  # Redot sorts a MultiMesh as a single object. Submit the farthest rings
+  # first so an almost transparent foreground ring never masks a stack.
+  visibleRings.setLen(0)
   for i, n in game.visible(look):
-    inc count
-    if count >= 8192: break
+    visibleRings.add i
+    if visibleRings.len >= 8192: break
+  let count = visibleRings.len
   if count > capacity:
     while capacity < count: capacity*=2
     instances.call("set_instance_count", capacity)
   let colors = noteColors(pref)
   let spinning = not pref.reduced and (pref.spinX != 0 or pref.spinY != 0 or pref.spinZ != 0)
   var index = 0
-  for i, n in game.visible(look):
+  for slot in countdown(visibleRings.high,0):
+    let i = visibleRings[slot]
+    let n = game.notes[i]
     let z = (n.timeUs-game.timeUs).float*pref.approach/(1e6*game.rules.speed)
     if z < (if pref.pushback: -3.55 else: -0.1): continue
+    let alpha = pref.noteOpacity * (if pref.halfGhost: ghostOpacity(z/pref.approach,pref.ghostStrength) else: 1.0)
+    if alpha <= 0: continue
     let visibility = if pref.fadeLength == 0: 1.0 else:
       clamp((pref.spawnDistance-z)/(pref.spawnDistance*pref.fadeLength),0.0,1.0)
     var color = rgb(colors[i mod colors.len])
@@ -190,7 +184,7 @@ proc updateNotes() =
     color.r *= intensity
     color.g *= intensity
     color.b *= intensity
-    color.a = float32(pref.noteOpacity*(if pref.halfGhost: 0.2+0.8*clamp((z/pref.approach-0.06)/0.18,0.0,1.0) else: 1.0))
+    color.a = float32(alpha)
     let size = pref.noteScale*0.5*(if pref.spawnEffect and not pref.reduced: min(1.0,visibility*2) else: 1.0)
     let angle = if pref.angledNotes: noteAngles[i].float else: 0.0
     if angle == 0 and not spinning:
@@ -200,8 +194,40 @@ proc updateNotes() =
       instances.call("set_instance_transform",index,turned(n.x-1,1-n.y,-z,size,pref.spinX*k,pref.spinY*k,pref.spinZ*k+angle))
     instances.call("set_instance_color", index, color)
     inc index
-    if index >= count: break
   instances.call("set_visible_instance_count", index)
+
+proc replayMods(x,y:float) =
+  # Use recorded rules, not the current profile's selected modifiers.
+  let rules = replay.rules
+  var at = x
+  var yPos = y
+  if abs(rules.speed-1.0) > 0.000001:
+    var mark = -1
+    for i,rate in speedPresets:
+      if abs(rules.speed-rate) < 0.000001: mark = i
+    let w = if mark >= 0: 101.0 else: 72.0
+    glass(at,y,w,34,navy.fade(0.75),12)
+    if mark >= 0: speedIcon(mark,at+18,y+17,23,mint)
+    rawCenter(at+w-71,y+23,69,rules.speed.fmt(2) & "×",15,mint,heavy)
+    at += w+6
+  for item in modIcons:
+    let active = case item.id
+      of 12: rules.hardRock
+      of 13: rules.mirrorX
+      of 14: rules.mirrorY
+      of 16: rules.noFail
+      of 17: rules.extraEnergy
+      of 18: rules.noRegen
+      of 19: rules.suddenDeath
+      of 20: replay.noPause
+      else: false
+    if active:
+      if at-x > 271:
+        at = x
+        yPos += 40
+      glass(at,yPos,34,34,navy.fade(0.75),12)
+      icon(item.asset,at+17,yPos+17,23,mint)
+      at += 40
 
 proc playfield() =
   let drift = parallax()
@@ -284,6 +310,8 @@ proc playfield() =
   if pref.showHp:
     box(503,top+viewH/scale-40,274,3,white.fade(0.16))
     box(503,top+viewH/scale-40,274*hp,3,if hp <= 0.3: peach else: accent)
+  if isReplay and pref.replayBadges:
+    replayMods(left,dy+(if pref.showLeft and not pref.simpleHud: 126 else: 44))
   if isDuel:
     rawLabel(left, 161+dy, net.remoteName.short(18), 18, peach, heavy)
     label(left, 194+dy, points(net.remote.score) & "   ·   " & $net.remote.combo & "x", 22, white, heavy)
@@ -298,12 +326,12 @@ proc playfield() =
   elif practiceLead > 0 or game.timeUs < 0:
     let lead = if practiceLead > 0: practiceLead else: -game.timeUs.float/1e6/game.rules.speed
     center(440, 610, 400, $max(1,int(ceil(lead))), 24, mint)
-  elif game.skipTargetUs > game.timeUs and not isDuel and not isReplay:
+  elif game.skipTargetUs > game.timeUs and not isDuel and not isRanked and not isReplay:
     center(420, 654, 440, "Space    Skip break", 18, mint)
   if page == paused:
     wholeScreen(navy.fade(0.87))
     center(390, 217, 500, "Paused", 48, white)
     rawCenter(365, 258, 550, chart.song.title.short(48), 19, dim, regular)
     button(460, 302, 360, 61, "Resume", "resume", true)
-    button(460, 378, 360, 56, "Restart     R", "retry")
-    button(460, 449, 360, 56, "Leave track", "leave")
+    button(460, 378, 360, 56, tr("Restart") & "     `", "retry")
+    button(460, 449, 360, 56, tr("Leave track") & "     R / Esc", "leave")

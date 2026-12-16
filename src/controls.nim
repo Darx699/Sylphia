@@ -14,14 +14,14 @@ var
   pointerHold: bool
 proc holdDuration():float = (if held=="retry":0.55 else:0.85)
 proc beginHold(cmd:string,mouse=false) =
-  if held.len>0 or (cmd=="retry" and isDuel): return
+  if held.len>0 or (cmd=="retry" and (isDuel or isRanked)): return
   held=cmd
   heldSince=time
   pointerHold=mouse
 proc releaseHold(cmd:string) =
   if cmd != held: return
   held=""
-  if cmd=="leave" and page==playing and not pointerHold and not isDuel and (not pref.noPause or isReplay):
+  if cmd=="leave" and page==playing and not pointerHold and not isDuel and not isRanked and (not pref.noPause or isReplay):
     pauseGame()
 proc checkNumberFocus(n:Gd)
 proc tickHold(n:Gd) =
@@ -221,7 +221,8 @@ proc action(cmd: string) =
   if popover == "palette":
     pickerAction(cmd)
     return
-  if popover != "" and cmd notin ["sort", "filter", "favOnly"]: popover = ""
+  if popover != "" and cmd notin ["sort", "filter", "favOnly"] and
+      not (popover == "mods" and cmd in ["number:8","number:46","keepMods"]): popover = ""
   if loading notin {idleLoad,previewLoad}:
     if cmd in ["back", "cancelLoad"]: cancelPending()
     return
@@ -231,7 +232,7 @@ proc action(cmd: string) =
   let pair = cmd.split(':', 1)
   let i = if pair.len == 2: parseInt(pair[1]) else: 0
   try:
-    if pair[0] in ["fetch","install","host","join"] and not pref.online:
+    if pair[0] in ["fetch","install","host","join","rank"] and not pref.online:
       report("Online play is disabled in Settings.")
       return
     case pair[0]
@@ -268,6 +269,12 @@ proc action(cmd: string) =
       pickBackdrop()
       dirty()
     of "library": changePage(libraryPage)
+    of "rank":
+      when defined(rankedPreview): openRank()
+    of "rankResults":
+      if isRanked and page == results: rankResultPage = 1-rankResultPage
+    of "rankRefresh","rankCreate","rankJoin","rankMap","rankRooms","rankReady","rankStart":
+      rankAction(pair[0],i)
     of "duel": changePage(duelPage)
     of "rules":
       useHostRules = false
@@ -292,7 +299,7 @@ proc action(cmd: string) =
     of "cancel": cancelCatalog()
     of "install": startInstall(userDir, entries[i])
     of "catpage": entryStart = max(0,entryStart+i)
-    of "userdir": singleton("OS").call("shell_open", userDir)
+    of "userdir", "openFolder": singleton("OS").call("shell_open", userDir)
     of "profile":
       tab = profileTab
       refreshMigration()
@@ -367,10 +374,14 @@ proc action(cmd: string) =
       pref.rules.scaleWindow=old.scaleWindow
       pref.rules.legacyHealth=old.legacyHealth
       pref.noPause=false
+      pref.practiceMs=0
       dirty()
       tellPeer()
       popover="mods"
     of "dismiss": popover = ""
+    of "downloadUpdate":
+      popover = ""
+      if pref.online: singleton("OS").call("shell_open",downloadUrl)
     of "help": showHelp = not showHelp
     of "search": edit = searchField
     of "clear": clearFilters()
@@ -485,7 +496,7 @@ proc action(cmd: string) =
     of "page": tapeStart = clamp(tapeStart+i, 0, max(0, tapes.len-6))
     of "resume": resume()
     of "retry":
-      if not isDuel:
+      if not isDuel and not isRanked:
         if queued and page == results:
           total.score-=game.score
           total.hits-=game.hits
@@ -496,6 +507,7 @@ proc action(cmd: string) =
     of "back":
       if showHelp: showHelp = false
       elif page in {paused, results}: leavePlay()
+      elif page == rankPage: rankBack()
       elif page == duelPage and connected: disconnect()
       elif page != libraryPage: changePage(libraryPage)
       elif query != "" or filterDiff >= 0 or onlyFav: clearFilters()
@@ -518,7 +530,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
     if code == escKey: cancelPending()
     return
   if popover == "palette" and pickerKey(code,unicode,shift,ctrl): return
-  if ctrl and code == 79 and page notin {playing,paused,results}:
+  if ctrl and code == 79 and page notin {playing,paused,results,rankPage}:
     if popover == "palette": pickerAction("dismiss")
     if page==configPage: action("back")
     else: action("config")
@@ -555,12 +567,14 @@ proc key(code, unicode: int, shift, ctrl: bool) =
     if outro:
       if code in [32,enterKey,escKey]: finish()
     elif code == escKey:
-      beginHold("leave")
-    elif code == 82 and not isDuel: beginHold("retry")
+      if isDuel or isRanked or (pref.noPause and not isReplay): beginHold("leave")
+      else: pauseGame()
+    elif code == 82: leavePlay()
+    elif (code == 96 or unicode == 96) and not isDuel and not isRanked: action("retry")
     elif code == 32 and practiceLead > 0:
       practiceLead = 0
       seekMusic(practiceTarget,pref.offset)
-    elif code == 32 and not isReplay and not isDuel and game.skipTargetUs > game.timeUs:
+    elif code == 32 and not isReplay and not isDuel and not isRanked and game.skipTargetUs > game.timeUs:
       seekMusic(game.skipTargetUs, pref.offset)
     return
   if code == escKey:
@@ -569,7 +583,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       popover = ""
       return
     if page == paused:
-      resume()
+      leavePlay()
     else: action("back")
     return
   if code == 4194306 and targets.len > 0:
@@ -599,9 +613,8 @@ proc key(code, unicode: int, shift, ctrl: bool) =
     of 77: action("mods")
     else: discard
   elif page in {paused, results}:
-    if code == 82:
-      if page == paused: beginHold("retry")
-      else: action("retry")
+    if code == 82: leavePlay()
+    elif code == 96 or unicode == 96: action("retry")
     elif code in [enterKey, 32]:
       if page == paused:
         resume()
@@ -622,15 +635,19 @@ proc scrollList(step:int) =
   of importPage: action("sources:" & $step)
   else: discard
 
+proc settingScrollGesture(e:Gd,touch,button:bool):bool
 proc listGesture(kind:string,e:Gd):bool =
   if popover != "" or showHelp or page notin {libraryPage,tapesPage,configPage,catalogPage,importPage}: return
   let touch = kind in ["InputEventScreenTouch","InputEventScreenDrag"]
   let button = kind in ["InputEventMouseButton","InputEventScreenTouch"]
   if button and not touch and e.call("get_button_index").integer != 1: return
+  if page == configPage and settingScrollGesture(e,touch,button): return true
   if button and e.call("is_pressed").boolean:
     if not touch and not pref.tablet: return
     if page == libraryPage and pointerX notin 76.0..523.0: return
-    if pointerY notin 175.0..637.0: return
+    if page == libraryPage:
+      if pointerY notin (175.0-libraryLift())..(637.0+libraryLift()): return
+    elif pointerY notin 175.0..637.0: return
     pageDrag = true
     dragged = false
     pendingTap = ""
@@ -662,7 +679,8 @@ proc input(n, e: Gd) =
     let code = e.call("get_keycode").integer
     if e.call("is_pressed").boolean:
       if edit != inactive or numberId >= 0 or not e.call("is_echo").boolean:
-        key(code, e.call("get_unicode").integer, e.call("is_shift_pressed").boolean, e.call(
+        let binding = if page in {playing,paused,results} and e.call("get_physical_keycode").integer == 96: 96 else: code
+        key(binding, e.call("get_unicode").integer, e.call("is_shift_pressed").boolean, e.call(
             "is_ctrl_pressed").boolean)
     elif not pointerHold:
       if code==escKey: releaseHold("leave")
@@ -739,14 +757,10 @@ proc input(n, e: Gd) =
         let step = if buttonId == 4: -1 else: 1
         if page == libraryPage and not showHelp and popover == "": navigate(step)
         if page in {tapesPage,catalogPage,importPage} and popover == "" and not showHelp: scrollList(step)
-        if page == configPage and not showHelp and popover == "":
-          let id = hoveredSetting(pointerX,pointerY)
-          if id>=0 and (id==46 or optionValue(id) notin ["On","Off"]): adjust(id,-step)
-          else: settingsPage = max(0,settingsPage+step)
+        if page == configPage and not showHelp and popover == "": scrollList(step)
       elif buttonId == 1:
         edit = inactive
         for i in countdown(targets.high, 0):
           if targets[i].contains(pointerX, pointerY):
-            if page==paused and targets[i].action in ["leave","retry"]: beginHold(targets[i].action,true)
-            else: action(targets[i].action)
+            action(targets[i].action)
             break

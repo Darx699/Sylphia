@@ -1,6 +1,10 @@
 # Ranked replay verification
 
-This is a private server prototype. The 0.6.0 itch.io client contains no lobby service or ranked submission path. Direct duels remain separate.
+Ranked is a private prototype. The public 0.6.1 build disables the room entry point and polling. Direct duels remain separate.
+
+In development builds, add `-d:rankedPreview` to the Nim client build. Select Ranked and Connect. Use an installed approved map to create a room, or join an open room. Press Ready to revalidate and load the map. The host can start with one to eight ready players. Standard rules apply. Audio offset is limited to ±250 ms. The server verifies each completed run before displaying its provisional PP. The result screen switches between chart bests and room scores.
+
+The Windows prototype defaults to loopback. A private test deployment can specify a trusted HTTPS origin in `%APPDATA%\Sylphia\ranked_url.txt` without a path. Clients send a server-specific secret installation key, display name, approved map hash and cursor timings and positions for submitted runs. Keep the key files private. No accounts or shared hosting are configured. The local two-client check is in `tests/ranked-clients.ps1`.
 
 ## Local development
 

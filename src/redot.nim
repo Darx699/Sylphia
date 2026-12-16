@@ -163,6 +163,14 @@ proc bytes*(data: openArray[byte]): Gd =
   copyMem(byteIndex(addr packed, 0), addr data[0], data.len)
   result = wrap(29, addr packed)
   dropBytes(addr packed)
+proc byteData*(data:Gd): seq[byte] =
+  if data.kind != 29: return
+  result.setLen(data.call("size").integer)
+  if result.len == 0: return
+  var packed:array[2,uint64]
+  toType[29](addr packed,addr data)
+  copyMem(addr result[0],byteIndex(addr packed,0),result.len)
+  dropBytes(addr packed)
 proc packedPoints*(data: openArray[Vec]): Gd =
   var err: CallError
   makeVariant(35, addr result, nil, 0, addr err)

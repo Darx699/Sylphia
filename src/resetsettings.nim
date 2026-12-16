@@ -7,6 +7,8 @@ proc restoreTab(index: int) =
   of 0:
     pref.language = defaults.language
     pref.uiScale = defaults.uiScale
+    pref.adaptiveUi = defaults.adaptiveUi
+    pref.replayBadges = defaults.replayBadges
     pref.fullscreen = defaults.fullscreen
     pref.borderless = defaults.borderless
     pref.reduced = defaults.reduced
@@ -22,7 +24,6 @@ proc restoreTab(index: int) =
     pref.replayLimit = defaults.replayLimit
   of 1:
     pref.rules = defaults.rules
-    pref.practiceMs = defaults.practiceMs
     pref.autoRetry = defaults.autoRetry
     pref.noPause = defaults.noPause
     pref.fov = defaults.fov
@@ -41,6 +42,7 @@ proc restoreTab(index: int) =
     pref.pushback = defaults.pushback
     pref.spawnEffect = defaults.spawnEffect
     pref.halfGhost = defaults.halfGhost
+    pref.ghostStrength = defaults.ghostStrength
     pref.angledNotes = defaults.angledNotes
     pref.spinX = defaults.spinX
     pref.spinY = defaults.spinY

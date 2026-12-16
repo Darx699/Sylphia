@@ -1,4 +1,4 @@
-SYLPHIA   /   Windows x64   /   0.6.0
+SYLPHIA   /   Windows x64   /   0.6.1
 
 Extract the entire ZIP into its own folder and run Sylphia.exe.
 Keep Sylphia.pck and sylphia.dll beside it. No editor is needed.
@@ -19,7 +19,7 @@ another profile with your current preferences.
 PLAY
 
 Move onto each note as it reaches the playfield. No clicks required.
-The angle points toward the next note. Every ten consecutive hits adds
+Diamonds mark diagonal jumps. Every ten consecutive hits adds
 one multiplier level, up to 16x at hit 150. A perfect run earns seven stars.
 
 Enter           Play the selected map
@@ -31,8 +31,9 @@ Alt + Shift     Scroll for gameplay music
 Alt + Ctrl      Scroll for effects
 Alt + Ctrl + Shift   Scroll for radio and preview music
 Space           Skip a break or the end of a song
-Esc             Tap to pause, hold to leave
-R               Hold to restart a solo run
+Esc             Pause, then Esc again to leave. Enter resumes.
+R               Give up and leave the run
+`               Retry immediately (backtick)
 F11             Fullscreen
 
 DUELS
@@ -44,10 +45,18 @@ The host must approve. Only share content you have permission to send.
 Choose Use host rules for this duel to match settings, then both press Ready.
 Private duels are unranked.
 
+PRACTICE AND UPDATES
+
+Use Mods > Practice start to enter seconds or m:ss. Set it to zero to
+return to full runs. Practice does not write personal bests.
+Install through the itch app for automatic updates. With online access
+on, the game checks the itch.io Windows channel for a newer version and
+offers to open the game page. ZIP users should extract to a fresh folder.
+
 PRIVACY
 
 Profiles, imported maps and replays are stored in %APPDATA%\Sylphia.
-Online access permits optional artwork lookup, catalogue refresh and
+Online access permits optional artwork lookup, version checks, catalogue refresh and
 downloads. Cover lookup can send song metadata to MusicBrainz. Discord
 presence can show activity, song and artist to others. Disable these options
 in Settings. Direct duels reveal your network address to the other player.

@@ -8,10 +8,11 @@ proc activityLines(): tuple[details, state: string] =
     lastActiveMedia = time
   result = case page
   of playing:
-    let mode = if isReplay: "Watching a replay" elif isDuel: "Playing a duel" else: "Playing"
+    let mode = if isReplay: "Watching a replay" elif isRanked: "Playing ranked" elif isDuel: "Playing a duel" else: "Playing"
     (mode,chart.song.title)
   of paused: ("Paused",chart.song.title)
   of results: ("Viewing results",chart.song.title)
+  of rankPage: ("Ranked",if rankCode.len > 0: "In a lobby" else: "Browsing rooms")
   of duelPage: ("In a duel lobby",if connected: "Choosing a map" else: "Setting up a duel")
   of configPage: ("In settings","Adjusting preferences")
   of catalogPage: ("Discovering songs","Browsing the catalogue")

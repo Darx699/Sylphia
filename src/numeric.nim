@@ -57,6 +57,7 @@ proc numberSpec(id: int, write = false, amount = 0.0): NumberSpec =
   of 91: bindNumber(pref.trailAlpha,0,100,"%",4,100.0)
   of 92: bindNumber(pref.trailSize,5,300,"%",4,100.0)
   of 96: bindNumber(pref.uiScale,75,135,"%",4,100.0)
+  of 101: bindNumber(pref.ghostStrength,0,100,"%",4,100.0)
   else: discard
 
 func compactNumber(v: float, places = 6): string =
@@ -84,9 +85,13 @@ proc numberRange(id:int): string =
   result = compactNumber(spec.low) & " – " & compactNumber(spec.high) & spec.unit
   if id in [33,90]: result.add "   ·   0 = " & tr(if id == 33: "Uncapped" else: "Auto")
 
+proc numberVisible(id:int):bool =
+  (page == configPage and id in visibleSettings) or
+    (page == libraryPage and popover == "mods" and id in [8,46])
+
 proc beginNumber(id:int) =
   let spec = numberSpec(id)
-  if spec.high == 0 or page != configPage or id notin visibleSettings: return
+  if spec.high == 0 or not numberVisible(id): return
   numberId = id
   initialNumber = numberText(id,spec)
   numberInput = initialNumber
@@ -125,7 +130,7 @@ proc parseNumber(id:int, text:string, value:var float):bool =
 proc finishNumber(blur = false):bool {.discardable.} =
   if numberId < 0: return true
   let id = numberId
-  if page != configPage or numberInput == initialNumber:
+  if not numberVisible(id) or numberInput == initialNumber:
     numberId = -1
     return true
   var value:float
@@ -141,12 +146,12 @@ proc finishNumber(blur = false):bool {.discardable.} =
 
 proc checkNumberFocus(n:Gd) =
   if numberId < 0: return
-  if page != configPage or (not headless and "--verify" notin args and not n.call("get_window").call("has_focus").boolean):
+  if not numberVisible(numberId) or (not headless and "--verify" notin args and not n.call("get_window").call("has_focus").boolean):
     finishNumber(blur=true)
 
 proc numberKey(code, unicode:int, ctrl:bool):bool =
   if numberId < 0: return false
-  if page != configPage:
+  if not numberVisible(numberId):
     numberId = -1
     return false
   if code == escKey:

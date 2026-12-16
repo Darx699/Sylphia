@@ -54,6 +54,8 @@ def run(binary, root):
             except ConnectionRefusedError:
                 time.sleep(0.05)
         code = post(0, "create")["code"]
+        assert post(0, "browse")["membership"] == {"code": code, "fp": fp}
+        assert "membership" not in post(1, "browse")
         assert "error" in post(1, "join", fp="0" * 64)
         assert len(post(1, "join")["players"]) == 2
         assert "error" in post(0, "start")
@@ -72,6 +74,7 @@ def run(binary, root):
         assert "error" in post(1, "submit", trace, ticket=guest["ticket"])
         assert post(1, "poll")["board"][0]["score"] == 150
         assert post(0, "leave")["left"]
+        assert "membership" not in post(0, "browse")
         assert post(1, "leave")["left"]
         print("PASS two players, approved hash, readiness, replay verification, PP and duplicate rejection")
     finally:

@@ -226,9 +226,9 @@ proc settingHint(id: int): string =
     "Fais grandir les notes à leur apparition.",
     "Haz que las notas crezcan al aparecer.")
   of 56: settingsText(
-    "Fade notes to 20% opacity as they reach the beat.",
-    "Réduis l’opacité des notes à 20 % à l’approche du temps.",
-    "Reduce la opacidad de las notas al 20 % al acercarse el pulso.")
+    "Fade approaching notes near the beat. Adjust the fade with Half ghost strength.",
+    "Estompe les notes juste avant le temps. Règle l’intensité du semi-fantôme.",
+    "Atenúa las notas al acercarse el pulso. Ajusta la intensidad del semifantasma.")
   of 57: settingsText(
     "Attach guide outlines to moving notes as they approach.",
     "Fais suivre les notes par leurs contours pendant l’approche.",
@@ -402,7 +402,19 @@ proc settingHint(id: int): string =
     "Utilise la même sensibilité sur les deux axes. Glisse verticalement pour défiler.",
     "Usa la misma sensibilidad en ambos ejes. Desliza verticalmente para desplazarte.")
   of 100: settingsText(
-    "Tilt each note toward the next distinct position. Hitboxes stay the same.",
-    "Oriente chaque note vers la prochaine position différente, sans changer les zones de frappe.",
-    "Orienta cada nota hacia la siguiente posición distinta sin cambiar las zonas de impacto.")
+    "Rotate cross-jump notes by 45°. Stacks and streams stay upright.",
+    "Incline les notes des sauts croisés à 45°. Les notes répétées et les streams restent droites.",
+    "Gira las notas de saltos cruzados 45°. Las notas apiladas y los streams quedan rectos.")
+  of 101: settingsText(
+    "With Half ghost on, 0% keeps notes visible and 100% makes them disappear before the beat.",
+    "En semi-fantôme, 0 % laisse les notes visibles et 100 % les fait disparaître avant le temps.",
+    "Con el semifantasma, el 0 % deja las notas visibles y el 100 % las oculta antes del pulso.")
+  of 102: settingsText(
+    "Show the recorded modifiers while watching a replay.",
+    "Affiche les mods utilisés pendant la lecture d’un replay.",
+    "Muestra los modificadores usados al ver una repetición.")
+  of 103: settingsText(
+    "Fit more songs on screen at smaller UI scales.",
+    "Affiche plus de morceaux quand tu réduis l’échelle de l’interface.",
+    "Muestra más canciones al reducir la escala de la interfaz.")
   else: ""

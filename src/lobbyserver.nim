@@ -1,6 +1,6 @@
 ## Sylphia ranked preview. Run behind a TLS reverse proxy for internet play.
 import std/[algorithm, asynchttpserver, asyncdispatch, json, monotimes, os, strutils, tables]
-from std/unicode import validateUtf8
+from std/unicode import validateUtf8, runeSubStr
 import ./[charts, rhythm, ranked, lobbywire, digest]
 
 type
@@ -122,13 +122,17 @@ proc dispatch(s:Service,body:string,now:int64):JsonNode =
   s.prune(now)
   if op == "browse":
     var rooms = newJArray()
+    var membership:JsonNode
     for code,r in s.rooms:
+      if r.findPlayer(id) != nil:
+        membership = %*{"code":code,"fp":r.fp}
       if r.start != 0 or r.members.len >= 8: continue
-      rooms.add %*{"code":code,"fp":r.fp,"host":r.members[0].name,"size":r.members.len,"title":s.maps[r.fp].song.title}
+      rooms.add %*{"code":code,"fp":r.fp,"host":r.members[0].name,"size":r.members.len,"title":s.maps[r.fp].song.title.runeSubStr(0,80)}
     var approved = newJArray()
     for hash,c in s.maps:
-      approved.add %*{"fp":hash,"title":c.song.title}
+      approved.add %*{"fp":hash,"title":c.song.title.runeSubStr(0,80)}
     result = %*{"maps":approved,"rooms":rooms}
+    if membership != nil: result["membership"] = membership
     if fp in s.maps: result["board"] = s.board(fp)
     return
   var code = req{"code"}.getStr

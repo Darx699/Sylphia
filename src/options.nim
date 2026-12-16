@@ -6,12 +6,12 @@ const
   settingsPerPage = 10
   # IDs stay stable for saved controls and keyboard shortcuts.
   rows = [
-    @[95,96,5,35,6, 32,33,34,97,98, 45,39,88,89,90],
-    @[8,9,10,11,46, 12,13,14,7,20, 15,16,17,18,19, 36,37,38,29,63],
-    @[23,48,49,21,30, 25,50,100,54,55, 56,51,52,53,58, 60,93,59,94],
-    @[24,26,31,82,61, 28,57,62,80,81, 72,73,74,77,78, 75,76,83,79],
-    @[22,69,85,86,27, 3,4,99,47,84, 66,67,68,64,65, 91,92,70,71,87],
-    @[40,0,1,2, 41,44,42,43]]
+    @[95,6, 96,103, 5,35, 32,33, 34,97, 45,98, 88,102, 89,90, 39],
+    @[8,11, 9,10, 12,7, 13,14, 15,20, 16,17, 18,19, 36,37, 38,29, 63],
+    @[23,25, 48,49, 21,30, 50,100, 56,101, 54,55, 51,52, 53,60, 58,93, 59,94],
+    @[24,28, 26,57, 31,62, 82,80, 61,81, 72,75, 73,76, 74,83, 77,79, 78],
+    @[22,3, 69,4, 85,99, 86,47, 27,84, 66,91, 67,92, 68,70, 64,71, 65,87],
+    @[40,41, 0,44, 1,42, 2,43]]
   extraNames = [
     ["VSync", "Frame limit", "Render scale", "Borderless", "Field of view", "Camera mode", "Unlock camera", "Skip intro"],
     ["Master volume", "Preview volume", "Hit sound", "Miss sound", "Auto preview", "Online access", "Practice start", "Lock mouse"],
@@ -35,8 +35,7 @@ const
 var visibleSettings: seq[int]
 
 proc settingPosition(i: int): tuple[x, y: float] =
-  let perColumn = (visibleSettings.len + 1) div 2
-  (settingLeft + float(i div perColumn)*settingStride, settingTop + float(i mod perColumn)*settingStep)
+  (settingLeft + float(i mod 2)*settingStride, settingTop + float(i div 2)*settingStep)
 
 proc hoveredSetting(x, y: float): int =
   for i, id in visibleSettings:
@@ -48,6 +47,7 @@ func extraName(id: int): string =
   if id == 31: return "Show border"
   if id in 32 .. 95: return extraNames[id div 8 - 4][id mod 8]
   if id in 96 .. 100: return ["UI scale", "Show FPS", "Discord presence", "Tablet mode", "Angled notes"][id - 96]
+  if id in 101 .. 103: return ["Half ghost strength", "Replay mod badges", "Adaptive UI"][id - 101]
 
 proc extraValue(id: int): string =
   template onOff(b: bool): string = (if b: "On" else: "Off")
@@ -128,6 +128,9 @@ proc extraValue(id: int): string =
   of 98: onOff(pref.discord)
   of 99: onOff(pref.tablet)
   of 100: onOff(pref.angledNotes)
+  of 101: percent(pref.ghostStrength)
+  of 102: onOff(pref.replayBadges)
+  of 103: onOff(pref.adaptiveUi)
   else: ""
 
 proc adjustExtra(id, step: int): bool =
@@ -220,5 +223,8 @@ proc adjustExtra(id, step: int): bool =
   of 98: flip(pref.discord)
   of 99: flip(pref.tablet)
   of 100: flip(pref.angledNotes)
+  of 101: change(pref.ghostStrength, 0.05, 0, 1)
+  of 102: flip(pref.replayBadges)
+  of 103: flip(pref.adaptiveUi)
   else: return false
   true

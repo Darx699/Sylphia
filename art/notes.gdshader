@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, depth_draw_always, cull_disabled, shadows_disabled, fog_disabled;
+render_mode unshaded, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 
 // One solid colour per instance. The shallow bevel is the OBJ's own geometry.
 void fragment() {

@@ -18,7 +18,7 @@ suite "Profiles and personal bests":
     check rows.len == profileTab and settingsPerPage == 10
     check 22 in rows[4] and settingsTabs[4] == "Cursor"
     check 23 in rows[2] and settingsTabs[2] == "Notes"
-    var seen: array[101,int]
+    var seen: array[104,int]
     for tab in rows:
       for page in 0 .. ((tab.len-1) div settingsPerPage):
         let start = page * settingsPerPage
@@ -29,9 +29,10 @@ suite "Profiles and personal bests":
           check hoveredSetting(pos.x+20, pos.y+25) == id
           check pos.x+settingWidth <= 1280 and pos.y+settingHeight < 574
     check hoveredSetting(0,0) == -1
-    for count in seen: check count == 1
+    for id, count in seen:
+      check count == ord(id != 46) # Practice start lives in Mods.
     pref = fresh()
-    for id in 31..100:
+    for id in 31..103:
       check extraName(id).len > 0
       let before = extraValue(id)
       check before.len > 0
@@ -41,7 +42,7 @@ suite "Profiles and personal bests":
         check adjustExtra(id, -1)
       check extraValue(id) != before
       check pref.valid
-    check not adjustExtra(101, 1)
+    check not adjustExtra(104, 1)
     let dir = createTempDir("profile-", "", getAppDir())
     defer: removeDir(dir)
     let path = dir/"save.json"
@@ -50,7 +51,7 @@ suite "Profiles and personal bests":
     check loadData(path) == data
 
   test "repeated row changes stay within range and values outside bounds are rejected":
-    for id in 31..100:
+    for id in 31..103:
       pref = fresh()
       for step in [1, -1]:
         for i in 0..300:
@@ -66,6 +67,8 @@ suite "Profiles and personal bests":
     invalid(fov, 151)
     invalid(targetFps, -1)
     invalid(practiceMs, 86_400_001)
+    invalid(ghostStrength, -0.01)
+    invalid(ghostStrength, 1.01)
     invalid(renderScale, NaN)
     invalid(uiScale, 0.74)
     invalid(uiScale, 1.36)
@@ -85,7 +88,7 @@ suite "Profiles and personal bests":
     let old = parseFile(path)
     for p in old["profiles"].items:
       for key in ["smartTrail", "border", "trailTime", "showHit", "language", "replayMode",
-                  "uiScale", "showFps", "discord", "tablet"]:
+                  "uiScale", "showFps", "discord", "tablet", "ghostStrength", "adaptiveUi", "replayBadges"]:
         p.delete(key)
     old["profiles"][0]["trail"] = %false
     old["profiles"][1].delete("trail")
@@ -98,6 +101,27 @@ suite "Profiles and personal bests":
       check p.smartTrail and p.border and p.trailTime == 0.07 and not p.showHit
       check p.replayMode == 1
       check p.uiScale == 1 and not p.showFps and p.discord and not p.tablet
+      check p.ghostStrength == 0.6 and p.adaptiveUi and p.replayBadges
+
+  test "legacy bests retain stars when the note count can be recovered":
+    let dir = createTempDir("profile-stars-", "", getAppDir())
+    defer: removeDir(dir)
+    let path = dir/"save.json"
+    var data = SaveData(version: 1, profiles: @[fresh("Stars")])
+    let key = bestKey("song", defaultRules())
+    var run = newSession(@[Note(x:1,y:1,timeUs:0)])
+    run.step(0,1,1)
+    check data.profiles[0].updateBest("song",run)
+    check data.profiles[0].bests[key].stars == 7
+    data.profiles[0].bests["passed"] = Best(hits:9,misses:1,passed:true)
+    data.profiles[0].bests["failed"] = Best(hits:1,misses:3,passed:false)
+    data.writeData(path)
+    let old = parseFile(path)
+    for _, entry in old["profiles"][0]["bests"]: entry.delete("stars")
+    writeFile(path,$old)
+    let upgraded = loadData(path).profiles[0]
+    check upgraded.name == "Stars" and upgraded.bests[key].stars == 7
+    check upgraded.bests["passed"].stars == 6 and upgraded.bests["failed"].stars == -1
 
   test "rules and revisions isolated, best cannot regress":
     var p=fresh()

@@ -6,7 +6,7 @@ proc helpScreen() =
   for i, s in ["Move onto each note as it reaches you. No clicks needed.",
               "Hits start at 50 points. Every 10 in a row adds 1×, up to 16×.",
               "Earn a star every 15% up to six. Hit every note for a seventh star.",
-              "Tap Esc to pause. Hold Esc to leave or R to restart. Space skips breaks.",
+              "Esc pauses. Esc again or R leaves. ` retries. Space skips breaks.",
               "Alt + wheel adjusts volume. Hover a channel to change its level.",
               "Drop SSPM, TXT + audio, SSPMR, a Vulnus folder or an SSPRE replay."]:
     label(310, 304+i.float*45, s, 18, if i == 0: mint else: white, regular, 662)
@@ -77,6 +77,7 @@ proc tapesScreen() =
   button(60, 647, 152, 46, "Previous", "page:-6", false, tapeStart > 0)
   button(222, 647, 152, 46, "Next", "page:6", false, tapeStart+6 < tapes.len)
   right(860, 676, 312, $tapes.len & " recordings", 17, dim)
+include onlineui
 proc resultScreen() =
   let title = if practice: "Practice" elif isReplay: "Replay" elif game.failed: "Track failed" elif game.fullCombo: "Full combo" else: "Track complete"
   heading(title, chart.song.title.short(65))
@@ -93,7 +94,9 @@ proc resultScreen() =
       16, mint, heavy)
   if queued: label(334, 539, "Queue   /   " & $total.maps & " played   ·   " & points(total.score) &
       " points", 16, white, heavy)
-  if isDuel:
+  if isRanked:
+    rankResults()
+  elif isDuel:
     glass(778, 231, 440, 344, navy.fade(0.62), 28)
     rawLabel(811, 291, net.remoteName.short(18), 26, white, heavy, 372)
     label(811, 356, points(net.remote.score), 44, mint, heavy)
@@ -103,7 +106,7 @@ proc resultScreen() =
     button(811, 482, 372, 55, "Rematch", "rematch", true, net.phase == ppResults)
   elif queued and queue.len > 0: button(795, 515, 400, 60, "Next   /   " & queue[0].mainTitle.short(22),
       "next", true)
-  button(60, 608, 210, 56, if isReplay: "Replays" else: "Library", "leave")
-  if not isDuel:
-    button(283, 608, 215, 56, "Retry     R", "retry", true)
+  button(60, 608, 210, 56, if isRanked: "Ranked" elif isReplay: "Replays" else: "Library", "leave",false,rankOp != "submit")
+  if not isDuel and not isRanked:
+    button(283, 608, 215, 56, "Retry     `", "retry", true)
     if not isReplay and not queued: button(512, 608, 247, 56, "Watch replay", "watch", false, latestTape != "")

@@ -54,22 +54,26 @@ proc updatePreview(n: Gd) =
     pairStart = time
   let beat = if pref.reduced: 0.0 else: (time-pairStart)*1.12
   let unit = clamp(pref.noteScale,0.5,1.2)*0.43
-  const xs = [-0.87,0.88,-0.65,0.78]
-  const ys = [0.55,-0.55,-0.69,0.73]
+  # Include both an upright move and a cross jump in the palette preview.
+  const pattern = [
+    Note(x: -0.87,y: 0.55,timeUs: 0), Note(x: 0.88,y: -0.55,timeUs: 1),
+    Note(x: -0.65,y: -0.69,timeUs: 2), Note(x: 0.78,y: 0.73,timeUs: 3),
+    Note(x: -0.87,y: 0.55,timeUs: 4)]
   for i in 0..<previewCount:
     let phase = i+int(beat)
     let depth = i.float - (beat-floor(beat))
-    let x = xs[phase mod xs.len]
-    let y = ys[phase mod ys.len]
-    let next = (phase+1) mod xs.len
-    let angle = if pref.angledNotes: ringAngle(xs[next]-x,ys[next]-y) else: 0.0
+    let slot = (phase+pattern.high-1) mod pattern.high + 1
+    let x = pattern[slot].x
+    let y = pattern[slot].y
+    let angle = if pref.angledNotes: jumpAngle(pattern,slot) else: 0.0
     let opacity = clamp((depth+1)*3,0.0,1.0)*clamp((previewCount.float-1-depth)*0.72,0.0,1.0)
     let color = rgb(pair[(previewSlot+phase) mod pair.len],opacity*max(0.35,pref.noteOpacity))
     # Keep the nearest bevel inside the frame even as it fades out.
     let z = if depth < 0: -depth*0.39 else: -depth*1.53
     let spin = if pref.reduced: 0.0 else: -z/pref.approach*PI/180
-    pairInstances.call("set_instance_transform",i,turned(x,y,z,unit,pref.spinX*spin,pref.spinY*spin,pref.spinZ*spin+angle))
-    pairInstances.call("set_instance_color",i,color)
+    let index = previewCount-1-i
+    pairInstances.call("set_instance_transform",index,turned(x,y,z,unit,pref.spinX*spin,pref.spinY*spin,pref.spinZ*spin+angle))
+    pairInstances.call("set_instance_color",index,color)
 
 proc freePreview() =
   reset previewTexture

@@ -72,11 +72,12 @@ proc draw(n: Gd) =
         let w = viewW/menuScale
         let h = viewH/menuScale
         picture(art[min(pref.world,4)],640-w/2,360-h/2,w,h,white.fade(0.23))
-    if page != results: nav()
+    if page notin {results,rankPage}: nav()
     case page
     of libraryPage: libraryScreen()
     of configPage: settingsScreen()
     of tapesPage: tapesScreen()
+    of rankPage: rankScreen()
     of duelPage: duelScreen()
     of catalogPage: catalogScreen()
     of importPage: importScreen()
@@ -229,9 +230,9 @@ proc snapshot(n: Gd, name: string) =
   if name in ["mods", "palette"]:
     let w = img.call("get_width").integer.int
     let h = img.call("get_height").integer.int
-    let scale = min(w/1280, h/720)
-    let pw = int((if name == "mods": 680 else: 840).float*scale)
-    let ph = int((if name == "mods": 488 else: 558).float*scale)
+    let scale = menuScale
+    let pw = int((if name == "mods": 780 else: 840).float*scale)
+    let ph = int((if name == "mods": 580 else: 558).float*scale)
     let popup = img.call("get_region", recti((w-pw) div 2, (h-ph) div 2, pw, ph))
     echo "CAPTURE ", name, "-detail error=", popup.call("save_png", userDir/(name & "-detail.png")).integer
 proc verify(n: Gd) =
@@ -327,7 +328,7 @@ proc verify(n: Gd) =
       key(escKey,0,false,false)
       if pref.customPair[1] != 0xF495FF: echo "QA FAILED cancel"
       action("tab:1")
-      action("settingPage:1")
+      action("settingPage:5")
       adjust(37,1)
       adjust(37,1)
       if pref.cameraMode != reverseLock or parallax() >= 0: echo "QA FAILED reverse"
@@ -359,7 +360,16 @@ proc verify(n: Gd) =
       action("preset:1")
     of 1:
       snapshot(n,"mods")
+      action("number:46")
+      for ch in "1:23.5": key(0,ord(ch),false,false)
+      key(enterKey,0,false,false)
+      if pref.practiceMs != 83500 or popover != "mods": echo "QA FAILED practice field ",pref.practiceMs
+      action("number:8")
+      for ch in "1.25": key(0,ord(ch),false,false)
+      key(enterKey,0,false,false)
+      if pref.rules.speed != 1.25 or popover != "mods": echo "QA FAILED custom rate"
       action("resetMods")
+      if pref.practiceMs != 0: echo "QA FAILED practice reset"
       action("dismiss")
       key(79,0,false,true)
       action("settingSearch")
@@ -392,19 +402,25 @@ proc verify(n: Gd) =
       if abs(cx-expectedX)>0.01 or abs(cy-0.25)>0.01: echo "QA FAILED tablet ",cx," ",cy
       else: echo "QA TABLET mapped"
       key(82,0,false,false)
+      if page!=libraryPage: echo "QA FAILED give up"
+      action("play")
     of 5:
+      if page!=playing: return
+      key(96,0,false,false)
       snapshot(n,"restart")
     of 6:
       if held.len>0: return
-      if page!=playing or game.timeUs>0: echo "QA FAILED hold restart"
-      else: echo "QA HOLD restart ok"
+      if page!=playing or game.timeUs>0: echo "QA FAILED restart"
+      else: echo "QA restart ok"
       key(escKey,0,false,false)
     of 7:
       snapshot(n,"leave")
+      if page!=paused: echo "QA FAILED pause"
+      key(escKey,0,false,false)
     of 8:
       if held.len>0: return
-      if page!=libraryPage: echo "QA FAILED hold quit"
-      else: echo "QA HOLD quit ok"
+      if page!=libraryPage: echo "QA FAILED double Esc"
+      else: echo "QA double Esc ok"
       action("favorite")
       action("favFirst")
       if songs[matchesIdx[0]].fingerprint notin pref.favorites: echo "QA FAILED favourite"
@@ -527,6 +543,37 @@ proc verify(n: Gd) =
     echo "QA TIMEOUT ", qaStep
     quitSoon = true
     return
+  if "--rank-host" in args or "--rank-guest" in args:
+    let host = "--rank-host" in args
+    if scanning or frameNo < 9 or loading != idleLoad or rankOp != "": return
+    if qaStep == 0:
+      pref.name = if host: "Host" else: "Guest"
+      action("rank")
+      action("rankRefresh")
+      inc qaStep
+    elif qaStep == 1 and rankData.hasKey("rooms"):
+      if host: action("rankCreate")
+      elif rankData["rooms"].len > 0: action("rankJoin:0")
+      else:
+        if time > qaTime+0.5:
+          qaTime = time
+          action("rankRefresh")
+        return
+      inc qaStep
+    elif qaStep == 2 and rankCode != "":
+      action("rankReady")
+      inc qaStep
+    elif qaStep == 3 and host and rankData["players"].len == 2 and rankAllReady():
+      action("rankStart")
+      inc qaStep
+    elif page == results:
+      echo "QA RANK verified=",rankVerified," score=",game.score," pp=",rankData{"pp"}.getInt," message=",rankMessage
+      action("leave")
+      quitSoon = true
+    elif rankMessage.len > 0:
+      echo "QA RANK ERROR ",rankMessage
+      quitSoon = true
+    return
   if "--host-test" in args or "--guest-test" in args:
     if qaStep == 0:
       if "--guest-test" in args and time < 0.7: return
@@ -629,6 +676,15 @@ proc tick(n: Gd, dt: float64) =
   if page == configPage and (tab == 5 or 40 in visibleSettings):
     audioMeter = max(audioMeter-dt*1.7,clamp((peakDb()+60)/60,0.0,1.0))
   tickListening()
+  when not defined(rankedPreview):
+    let update = pendingUpdate(pref.online and not headless and "--verify" notin args,
+      time > 3 and page == libraryPage and not scanning and not connected and
+      loading in {idleLoad,previewLoad} and edit == inactive and not copying and
+      popover == "" and not showHelp and not pageDrag and time-lastInteraction > 1.5)
+    if update != "":
+      updateTag = update
+      popover = "update"
+      focus = -1
   takePrepared()
   if scanning and loading == idleLoad and page notin {playing, paused, results} and not net.locked:
     var lib: Library
@@ -651,10 +707,12 @@ proc tick(n: Gd, dt: float64) =
   importTick()
   tickPresence()
   pollNetwork()
+  when defined(rankedPreview):
+    if tickOnline(): launch()
   tickHold(n)
   if page == playing:
     syncPointer(n)
-    if not outro and not headless and not isDuel and not isReplay and not pref.noPause and
+    if not outro and not headless and not isRanked and not isDuel and not isReplay and not pref.noPause and
          "--verify" notin args and not n.call("get_window").call("has_focus").boolean:
       pauseGame()
     else: stepGame(dt)
@@ -666,6 +724,8 @@ proc tick(n: Gd, dt: float64) =
 proc bye(n: Gd) =
   if initialized:
     initialized = false
+    closeUpdates()
+    stopLobby()
     closePresence()
     disconnect()
     stopCatalog()

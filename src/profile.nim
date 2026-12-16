@@ -1,5 +1,5 @@
 ## Persistent state separated from chart loading and the renderer.
-import std/[json, jsonutils, os, tables]
+import std/[json, jsonutils, os, strutils, tables]
 import rhythm
 
 const
@@ -11,7 +11,7 @@ const
 
 type
   Best* = object
-    score*, hits*, misses*, pauses*, combo*: int
+    score*, hits*, misses*, pauses*, combo*, stars*: int
     passed*: bool
     grade*: string
   Profile* = object
@@ -24,7 +24,8 @@ type
     border*, vsync*, borderless*, cameraUnlocked*, disableIntro*: bool
     targetFps*, cameraMode*: int
     renderScale*, fov*: float
-    uiScale*: float
+    uiScale*, ghostStrength*: float
+    replayBadges*, adaptiveUi*: bool
     showFps*, discord*, tablet*: bool
     master*, menu*, practiceMs*: int
     hitSound*, missSound*, autoPreview*, online*, lockMouse*: bool
@@ -50,6 +51,7 @@ func fresh*(name = "Player"): Profile =
   Profile(name: name, customPair: builtInPairs[0], rules: defaultRules(), sensitivity: 0.5, approach: 40,
     parallax: 6.5, cursorScale: 0.83, noteScale: 1, music: 65, effects: 45, world: 3,
     border: true, vsync: true, renderScale: 1, fov: 70, cameraMode: 1, uiScale: 1, discord: true,
+    ghostStrength: 0.6, replayBadges: true, adaptiveUi: true,
     master: 100, menu: 40, autoPreview: true, hitSound: true, missSound: true, online: true, lockMouse: true,
     spawnDistance: 40, fadeLength: 0.5, noteOpacity: 1, pushback: true, hitAtCursor: true, angledNotes: true,
     trail: true, trailScale: true, trailOpacity: true, trailTime: 0.07, trailDetail: 10,
@@ -82,7 +84,7 @@ func valid*(p: Profile): bool =
     validPalette(p.customPair) and
     p.cursorScale in 0.05..10.0 and p.noteScale in 0.05..10.0 and
     p.targetFps in 0..1000 and p.renderScale in 0.25..2.0 and p.fov in 30.0..150.0 and
-    p.uiScale in 0.75..1.35 and
+    p.uiScale in 0.75..1.35 and p.ghostStrength in 0.0..1.0 and
     p.cameraMode in 0..reverseLock and p.audioOutput.len <= 1024 and p.master in 0..100 and p.menu in 0..100 and
     p.practiceMs in 0..86_400_000 and p.spawnDistance in 1.0..200.0 and
     p.fadeLength in 0.0..1.0 and p.noteOpacity in 0.0..1.0 and
@@ -109,6 +111,18 @@ proc readProfiles(path: string): SaveData =
     # Keep every explicit choice, including an opt-out from the new trail.
     for key, value in defaults:
       if not p.hasKey(key): p[key] = value
+    # Older completed runs have the full note count. An abandoned or failed
+    # attempt only recorded the notes seen, so its original rating is unknown.
+    if p["bests"].kind == JObject:
+      for key, entry in p["bests"]:
+        if entry.kind != JObject or entry.hasKey("stars"): continue
+        let hits = entry{"hits"}.getInt
+        let misses = entry{"misses"}.getInt
+        var earned = -1
+        if entry{"passed"}.getBool and hits in 0..100_000_000 and misses in 0..100_000_000 and hits+misses > 0:
+          if misses > 0: earned = min(6, hits * 100 div ((hits+misses) * 15))
+          elif entry{"pauses"}.getInt == 0 or ";scoring:" in key: earned = 7
+        entry["stars"] = %earned
     # Old scores retain their exact historical keys. New play always starts
     # with current scoring, even when upgrading a profile saved under a 4× cap.
     for key in ["legacyScoring", "fourXScoring"]:
@@ -152,7 +166,7 @@ proc updateBest*(p: var Profile, fingerprint: string, s: Session): bool =
   if not s.done: return false
   let key = bestKey(fingerprint, s.rules)
   let entry = Best(score: s.score, hits: s.hits, misses: s.misses, pauses: s.pauses,
-    combo: s.maxCombo, passed: not s.failed, grade: s.grade)
+    combo: s.maxCombo, passed: not s.failed, grade: s.grade, stars: s.stars)
   if key in p.bests:
     let old = p.bests[key]
     template rank(a: Best): untyped =

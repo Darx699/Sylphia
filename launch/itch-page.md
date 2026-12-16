@@ -2,11 +2,11 @@
 
 A cursor rhythm game for Windows. Follow the notes through a black playfield and catch each one as it reaches you. No clicking required.
 
-Turn on angled notes to read the next movement. A streak of 150 takes the multiplier to 16×. A perfect run earns all seven stars.
+Turn on angled notes to mark diagonal jumps. A streak of 150 takes the multiplier to 16×. A perfect run earns all seven stars.
 
 ## Bring your music
 
-**This first release ships without songs.** Open Discover to browse the legacy Rhythia catalogue offline. Installing an available map requires internet access. You can also bring your own charts and audio.
+**This release ships without songs.** Open Discover to browse the legacy Rhythia catalogue offline. Installing an available map requires internet access. You can also bring your own charts and audio.
 
 - Import compatible maps and profiles from Rhythia Nightly, Rewrite, Phoenix and Sound Space Plus.
 - Set up a mouse or tablet, change the note palette and tune your trail.

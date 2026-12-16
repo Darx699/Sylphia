@@ -16,6 +16,9 @@ proc localSetting(id: int): string =
   of 98: settingsText("Discord presence", "Statut Discord", "Estado en Discord")
   of 99: settingsText("Tablet mode", "Mode tablette", "Modo tableta")
   of 100: settingsText("Angled notes", "Notes inclinées", "Notas inclinadas")
+  of 101: settingsText("Half ghost strength", "Intensité du semi-fantôme", "Intensidad del semifantasma")
+  of 102: settingsText("Replay mod badges", "Icônes de mods en replay", "Mods en repeticiones")
+  of 103: settingsText("Adaptive UI", "Interface adaptative", "Interfaz adaptable")
   else: tr(optionName(id))
 
 proc settingTabName(index: int): string =
@@ -62,6 +65,9 @@ proc matchingSettings(): seq[int] =
         of 98: names.add " rich presence rpc"
         of 99: names.add " stylus pen"
         of 100: names.add " direction tilt angle next note orientation inclinaison siguiente dirección"
+        of 101: names.add " transparency opacity fade"
+        of 102: names.add " modifier icons playback"
+        of 103: names.add " menu layout density song list scale size zoom"
         else: discard
         let key = searchKey(names)
         var ok = true
@@ -169,6 +175,37 @@ proc drawAudioPicker() =
   box(752, 594, 205*audioMeter, 4, mint)
   button(978, 574, 223, 43, if previewing: "Stop" else: "Test audio", "soundCheck")
 
+const
+  settingTrackHeight = 4*settingStep+settingHeight
+  settingTrackX = settingLeft+settingStride+settingWidth+18
+  settingRows = settingsPerPage div 2
+var
+  settingsLastRow: int
+  settingsThumbHeight, settingsGrab: float
+  settingsDragging: bool
+
+proc thumbY():float =
+  settingTop + (settingTrackHeight-settingsThumbHeight)*settingsPage.float/max(1,settingsLastRow).float
+
+proc settingScrollGesture(e:Gd,touch,button:bool):bool =
+  if settingsLastRow <= 0 or (tab == profileTab and settingsQuery.strip.len == 0):
+    settingsDragging = false
+    return false
+  if button and e.call("is_pressed").boolean:
+    settingsDragging = abs(pointerX-settingTrackX) <= 15 and
+      pointerY in settingTop..settingTop+settingTrackHeight
+    if not settingsDragging: return false
+    finishNumber(blur=true)
+    let delta = pointerY-thumbY()
+    settingsGrab = if delta in 0.0..settingsThumbHeight: delta else: settingsThumbHeight/2
+  elif not settingsDragging: return false
+  elif button or (not touch and (e.call("get_button_mask").integer and 1) == 0):
+    settingsDragging = false
+    return true
+  let fraction = (pointerY-settingTop-settingsGrab)/(settingTrackHeight-settingsThumbHeight)
+  settingsPage = round(clamp(fraction,0.0,1.0)*settingsLastRow.float).int
+  true
+
 proc settingsScreen() =
   let searching = settingsQuery.strip.len > 0
   visibleSettings.setLen(0)
@@ -185,12 +222,14 @@ proc settingsScreen() =
       glass(x, 174, 158, 44, if selectedTab: mint.fade(0.14) else: white.fade(0.08), 17, 0)
     rawCenter(x+6, 202, 146, settingTabName(i), 17, if selectedTab: mint elif over: white else: dim)
   if tab == profileTab and not searching:
+    settingsLastRow = 0
     drawProfileSettings()
   else:
     let ids = matchingSettings()
-    let last = max(0, (ids.len-1) div settingsPerPage)
+    let last = max(0, (ids.len+1) div 2 - settingRows)
+    settingsLastRow = last
     settingsPage = clamp(settingsPage, 0, last)
-    let first = settingsPage * settingsPerPage
+    let first = settingsPage * 2
     for i in first ..< min(first+settingsPerPage, ids.len): visibleSettings.add ids[i]
     var pointed = if keyboardNav: -1 else: hoveredSetting(pointerX, pointerY)
     for slot, id in visibleSettings:
@@ -236,7 +275,15 @@ proc settingsScreen() =
                   else: settingsText("Reset tab", "Réinitialiser l’onglet", "Restablecer pestaña")
       button(285,647,212,45,title,"resetTab",confirm)
     if last > 0:
-      button(793, 647, 143, 45, "Previous", "settingPage:-1", false, settingsPage > 0)
-      rawCenter(942, 675, 105, $(settingsPage+1) & "  /  " & $(last+1), 17, mint)
-      button(1053, 647, 149, 45, "Next", "settingPage:1", false, settingsPage < last)
+      settingsThumbHeight = max(32.0, settingTrackHeight*settingRows.float/(last+settingRows).float)
+      let active = settingsDragging or (abs(pointerX-settingTrackX) <= 15 and
+        pointerY in settingTop..settingTop+settingTrackHeight)
+      glass(settingTrackX-3,settingTop,6,settingTrackHeight,white.fade(0.1),3,0)
+      glass(settingTrackX-3,thumbY(),6,settingsThumbHeight,mint.fade(if active: 1.0 else: 0.62),3,0)
+      button(936,647,46,45,"↑","settingPage:-1",false,settingsPage > 0)
+      rawCenter(985,675,168,$(first+1) & "–" & $(first+visibleSettings.len) & "  /  " & $ids.len,16,dim)
+      button(1156,647,46,45,"↓","settingPage:1",false,settingsPage < last)
+  if not searching:
+    button(if tab == profileTab: 285.0 else: 511.0,647,226,45,
+      settingsText("Open user folder","Dossier utilisateur","Carpeta de usuario"),"openFolder")
   button(60, 647, 211, 45, "Back to library", "library")

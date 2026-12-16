@@ -3,6 +3,7 @@ var icons: Table[string, Gd]
 proc icon(name: string, x, y: float, size = 22.0, c = white) =
   picture(icons[name], x-size/2, y-size/2, size, size, c)
 
+proc dismissOutside()
 include mods
 
 proc initIcons() =
@@ -10,8 +11,7 @@ proc initIcons() =
       "shuffle", "exit", "help", "rating", "broadcast", "skip-back", "skip-forward", "pause", "logo"]:
     icons[name] = loadResource("res://art/icons/" & name & ".svg")
   icons["banner"] = loadResource("res://art/banner.png")
-  for item in modIcons:
-    icons[item.asset] = loadResource("res://art/icons/" & item.asset & ".svg")
+  initModAtlas()
 
 proc rating(x, y, spacing: float, count: int) =
   for i in 0..6:
@@ -31,32 +31,36 @@ proc heading(title, sub: string) =
   label(60, 158, title, 40, white, heavy)
   rawLabel(61, 190, if page == results: sub else: tr(sub), 17, dim, regular, 1140)
 proc nav() =
-  icon("logo", 80, 59, 44,rgb(0xffffff))
-  label(112, 68, "Sylphia", 28, white, heavy)
-  glass(442, 34, 396, 50, white.fade(0.078), 25, 11)
-  for i, s in ["Library", "Duel", "Replays"]:
-    let x = 447.0+i.float*129
-    let cmd = ["library", "duel", "tapes"][i]
-    let over = hot(x, 39, 128, 40, cmd)
-    let active = i == page.ord
-    if active or over: glass(x, 39, 128, 40, white.fade(if active: 0.16 else: 0.09), 20, 0)
-    center(x, 65, 128, s, 16, if active or over: white else: dim, if active: heavy else: regular)
-    if i == 1 and connected: disc(x+94, 59, 3, mint)
+  let y = 59.0-libraryLift()
+  icon("logo", 80, y, 44,rgb(0xffffff))
+  label(112, y+9, "Sylphia", 28, white, heavy)
+  when defined(rankedPreview):
+    if page == libraryPage and not connected: button(266,y-22,128,44,"Ranked","rank",false,not scanning)
+  const sections = [(libraryPage,"Library","library"), (catalogPage,"Discover","catalog"),
+                    (duelPage,"Duel","duel"), (tapesPage,"Replays","tapes")]
+  glass(417, y-25, 446, 50, white.fade(0.078), 25, 11)
+  for i, section in sections:
+    let x = 422.0+i.float*109
+    let over = hot(x, y-20, 109, 40, section[2])
+    let active = page == section[0]
+    if active or over: glass(x, y-20, 109, 40, white.fade(if active: 0.16 else: 0.09), 20, 0)
+    center(x+4, y+6, 101, section[1], 16, if active or over: white else: dim, if active: heavy else: regular)
+    if section[0] == duelPage and connected: disc(x+84, y, 3, mint)
   if not connected and (radio or matchesIdx.len > 0):
     let active = radio and not radioPaused
-    let overRadio = hot(879,37,133,44,"radio")
+    let overRadio = hot(879,y-22,133,44,"radio")
     let ink = if active: mint elif overRadio or radio: white else: dim
-    glass(879,37,133,44,ink.fade(if overRadio: 0.18 elif radio: 0.12 else: 0.06),22,0)
-    icon("broadcast",906,59,22,ink)
-    label(927,65,"Radio",16,ink,heavy)
-    if active: disc(994,59,3,mint)
-  iconKey(1053, 59, "help", "help", "How to play")
-  iconKey(1108, 59, "settings", "config", "Settings", false, page == configPage)
-  let over = hot(1142, 37, 44, 44, "profile")
+    glass(879,y-22,133,44,ink.fade(if overRadio: 0.18 elif radio: 0.12 else: 0.06),22,0)
+    icon("broadcast",906,y,22,ink)
+    label(927,y+6,"Radio",16,ink,heavy)
+    if active: disc(994,y,3,mint)
+  iconKey(1053, y, "help", "help", "How to play")
+  iconKey(1108, y, "settings", "config", "Settings", false, page == configPage)
+  let over = hot(1142, y-22, 44, 44, "profile")
   if over: hoverHint = pref.name.short(15)
-  glass(1144, 39, 40, 40, white.fade(if over: 0.2 else: 0.1), 20, 18)
-  rawCenter(1144, 65, 40, pref.name.runeSubStr(0, 1).toUpperAscii, 16)
-  iconKey(1220, 59, "exit", "quit", "Quit")
+  glass(1144, y-20, 40, 40, white.fade(if over: 0.2 else: 0.1), 20, 18)
+  rawCenter(1144, y+6, 40, pref.name.runeSubStr(0, 1).toUpperAscii, 16)
+  iconKey(1220, y, "exit", "quit", "Quit")
 
 proc field(x, y, w: float, text, placeholder, cmd: string, active: bool) =
   let over = hot(x, y, w, 46, cmd)
@@ -67,6 +71,10 @@ proc field(x, y, w: float, text, placeholder, cmd: string, active: bool) =
   if cmd == "search": icon("search", x+23, y+23, 18, dim)
   rawLabel(x+indent, y+29, if text.len == 0 and not active: tr(placeholder) else: s, 16,
     if text.len == 0: dim else: white, regular, w-indent-12)
+
+proc libraryHeight(): float =
+  let rows = clamp(matchesIdx.len,3,libraryRows())
+  163.0 + rows.float*86
 
 proc libraryScreen() =
   if songs.len == 0:
@@ -81,7 +89,8 @@ proc libraryScreen() =
       button(648,439,267,56,"Discover","catalog")
     return
   let count = matchesIdx.len
-  let h = if count <= 3: 421.0 else: 507.0
+  let rows = libraryRows()
+  let h = libraryHeight()
   let top = 373-h/2
   let left = 76.0
   let w = 447.0
@@ -92,7 +101,7 @@ proc libraryScreen() =
   iconKey(left+w-37, top+41, "more", "options", "More options")
   field(left+21, top+76, 349, query, "Search", "search", edit == searchField)
   iconKey(left+w-47, top+99, "filters", "filters", "Filters", false, onlyFav or filterDiff >= 0 or sortBy != 0)
-  for i in scroll..<min(count, scroll+4):
+  for i in scroll..<min(count, scroll+rows):
     let id = matchesIdx[i]
     let s = songs[id]
     let y = top+140+float(i-scroll)*86
@@ -104,9 +113,10 @@ proc libraryScreen() =
     rawLabel(left+101, y+58, s.artist.short(27), 15, dim, regular, 238)
     right(left+w-86, y+46, 50, stamp(s.durationUs), 15, if on: white else: dim, regular)
     if s.fingerprint in pref.favorites: icon("liked", left+w-101, y+40, 14, mint)
-  if count > 4:
-    let sh = 312.0*4/count.float
-    glass(left+w-9, top+151+(312-sh)*scroll.float/(count-4).float, 3, sh, white.fade(0.32), 1, 0)
+  if count > rows:
+    let track = h - 195
+    let sh = max(18.0, track*rows.float/count.float)
+    glass(left+w-9, top+151+(track-sh)*scroll.float/(count-rows).float, 3, sh, white.fade(0.32), 1, 0)
   if count == 0:
     center(left, top+221, w, "No matching charts", 22, white)
     button(left+97, top+265, w-194, 45, "Reset filters", "clear")
@@ -138,41 +148,58 @@ proc libraryScreen() =
       icon("play", 860, y, 20, navy)
       label(882, y+7, "Play", 20, navy, heavy)
     if not connected: iconKey(1034, y, "queue", "queue", "Add to queue   Q", true, false, 54)
-    let activeMods = pref.rules != defaultRules() or pref.noPause
+    let activeMods = pref.rules != defaultRules() or pref.noPause or pref.practiceMs > 0
     let overMods = hot(1075,y-27,78,54,"mods")
     if overMods: hoverHint = tr("Mods") & "   ·   " & pref.rules.speed.fmt(2) & "×   M"
     glass(1075,y-27,78,54,if activeMods: mint.fade(0.18) elif overMods: white.fade(0.18) else: white.fade(0.08),26,14)
     center(1075,y+6,78,"Mods",16,if activeMods: mint else: white)
     if pb.hits+pb.misses > 0:
-      center(x, 664, 624, (if pb.passed: "Best" else: "Best attempt") & "    " & points(pb.score) &
+      if pb.stars >= 0: rating(844, 643, 15, pb.stars)
+      center(x, 668, 624, (if pb.passed: "Best" else: "Best attempt") & "    " & points(pb.score) &
           "    ·    " & pb.grade, 15, dim, regular)
 
-proc radioPopup() =
+proc dismissOutside() =
   targets.setLen(0)
-  discard hot(0,0,1280,720,"dismiss")
-  glass(618,96,396,230,rgb(0x141a29,0.985),24,18)
-  picture(radioSong.trackCover,642,118,60,60)
-  rawLabel(718,141,radioTitle.short(29),19,white,heavy,263)
-  rawLabel(718,166,radioArtist.short(32),15,dim,regular,263)
+  let w = viewW/menuScale
+  let h = viewH/menuScale
+  discard hot(640-w/2,360-h/2,w,h,"dismiss")
+
+proc radioPopup() =
+  dismissOutside()
+  let y = 96.0-libraryLift()
+  glass(618,y,396,230,rgb(0x141a29,0.985),24,18)
+  picture(radioSong.trackCover,642,y+22,60,60)
+  rawLabel(718,y+45,radioTitle.short(29),19,white,heavy,263)
+  rawLabel(718,y+70,radioArtist.short(32),15,dim,regular,263)
   let pos = musicPosition()
   let duration = if previewing: audioLengthUs else: 0'i64
   let progress = clamp(pos/max(duration,1'i64),0.0,1.0)*348
-  let seeking = hot(642,187,348,22,"radioSeek")
-  glass(642,196,348,4,white.fade(0.18),2,0)
-  if progress > 1: glass(642,196,progress,4,mint,2,0)
-  if seeking: disc(642+progress,198,5,mint)
-  rawLabel(642,224,stamp(pos),14,dim)
-  rawCenter(936,224,60,stamp(duration),14,dim,regular)
+  let seeking = hot(642,y+91,348,22,"radioSeek")
+  glass(642,y+100,348,4,white.fade(0.18),2,0)
+  if progress > 1: glass(642,y+100,progress,4,mint,2,0)
+  if seeking: disc(642+progress,y+102,5,mint)
+  rawLabel(642,y+128,stamp(pos),14,dim)
+  rawCenter(936,y+128,60,stamp(duration),14,dim,regular)
   hoverHint = ""
-  iconKey(666,268,"shuffle","radioShuffle","Shuffle",false,radioShuffle)
-  iconKey(741,268,"skip-back","radioPrev","Previous")
-  iconKey(816,268,if radioPaused: "play" else: "pause","radioPause",
+  iconKey(666,y+172,"shuffle","radioShuffle","Shuffle",false,radioShuffle)
+  iconKey(741,y+172,"skip-back","radioPrev","Previous")
+  iconKey(816,y+172,if radioPaused: "play" else: "pause","radioPause",
     if radioPaused: "Resume" else: "Pause",true,true,54)
-  iconKey(891,268,"skip-forward","radioNext","Next")
-  iconKey(966,268,"stop","radioStop","Stop")
-  if hoverHint != "": rawCenter(688,314,256,hoverHint,14,mint,regular)
+  iconKey(891,y+172,"skip-forward","radioNext","Next")
+  iconKey(966,y+172,"stop","radioStop","Stop")
+  if hoverHint != "": rawCenter(688,y+218,256,hoverHint,14,mint,regular)
 
 proc drawPopover() =
+  if popover == "update":
+    dismissOutside()
+    box(-2000,-1200,5280,3120,rgb(0x02030a,0.62))
+    glass(394,240,492,240,rgb(0x111726,0.97),29,18)
+    icon("logo",449,300,42,mint)
+    label(487,308,modText("Update available","Mise à jour disponible","Actualización disponible"),26,white,heavy,356)
+    rawLabel(431,360,"Sylphia   " & buildVersion & "    →    " & updateTag,19,dim)
+    button(431,398,163,48,modText("Later","Plus tard","Más tarde"),"dismiss")
+    button(609,398,239,48,modText("Open itch.io","Ouvrir itch.io","Abrir itch.io"),"downloadUpdate",true)
+    return
   if popover=="radio":
     radioPopup()
     return
@@ -182,22 +209,21 @@ proc drawPopover() =
   if popover=="mods":
     modsPopup()
     return
-  targets.setLen(0)
-  discard hot(0, 0, 1280, 720, "dismiss")
+  dismissOutside()
   let filters = popover == "filters"
   let x = 284.0
-  let top = if matchesIdx.len <= 3: 162.5 else: 119.5
+  let top = 373-libraryHeight()/2
   let y = top+(if filters: 124.0 else: 69.0)
   let count = 5
   glass(x, y, 218, 24+44*count.float, rgb(0x171d2c, 0.985), 20, 19)
   for i in 0..<count:
-    let cmd = if filters: ["favFirst", "sort", "filter", "favOnly", "clear"][i] else: ["import", "folder", "refresh", "catalog",
+    let cmd = if filters: ["favFirst", "sort", "filter", "favOnly", "clear"][i] else: ["import", "folder", "refresh", "openFolder",
         "help"][i]
     let title = case cmd
       of "import": "Import songs"
       of "folder": "Open maps folder"
       of "refresh": (if scanning: "Scanning…" else: "Refresh library")
-      of "catalog": "Discover songs"
+      of "openFolder": "Open user folder"
       of "help": "How to play"
       of "favFirst": (if sortBy == 5: "Favourites first   ✓" else: "Favourites first")
       of "sort": (if sortBy==5: tr("Sort") & "   ·   " & tr("Favourites first") else: "Sort   ·   " & ["Default", "Title", "Level", "Mapper", "Length"][sortBy])

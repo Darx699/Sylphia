@@ -6,7 +6,7 @@ A desktop rhythm game for Redot 26.2 on Windows x64. The game runs in a native N
 
 Extract the entire Windows ZIP and run **Sylphia.exe**. The first public build ships without songs. Open Discover to browse the offline legacy catalogue and download available maps, or press I to import your library. Keep the DLL and PCK beside the executable.
 
-Move the cursor onto each approaching note as it reaches you. You don't need to click. The default uses relative mouse movement. Settings also supports absolute input, sensitivity, timing offset, note size, speed, hitbox, health modifiers, a reduced-motion mode and visual guides. To practise, open **Settings → Gameplay → No fail**.
+Move the cursor onto each approaching note as it reaches you. You don't need to click. The default uses relative mouse movement. Settings also supports absolute input, sensitivity, timing offset, note size, speed, hitbox, health modifiers, a reduced-motion mode and visual guides. To practise, open **Mods → Practice start**.
 
 | Control | Action |
 |---|---|
@@ -19,17 +19,18 @@ Move the cursor onto each approaching note as it reaches you. You don't need to 
 | Alt + wheel | Master volume, or the mixer row under the pointer |
 | Alt + Shift / Ctrl / Ctrl + Shift with wheel | Music / effects / previews and radio |
 | I, M, H | Import songs, open Mods, open help |
-| Esc | Tap to pause or resume a solo. Hold for 0.85 seconds to leave a run |
-| R during play | Hold for 0.55 seconds to restart solo |
+| Esc | Pause solo play. Press again to leave, or press Enter to resume |
+| R during play | Give up and return to the library |
+| Backtick (&#96;) | Retry immediately in solo play |
 | Space during a long gap | Skip the break |
 | F11 | Toggle fullscreen |
 
 **Songs → … → Import songs** detects SS+ and Rhythia installations. Select **Link** to play charts in place, or **Copy songs** to install an independent local copy. You can also drop a map folder on the library. See [collection imports](docs/imports.md).
 
-The filter beside search has separate **Favourites first** and **Liked only** choices. Open **Mods** beside Play to see the icon palette. Hover or tab to a symbol to see its effect and current state. Pick a classic speed or fine-tune the rate with − and +. In **Settings → Notes**, click the palette name to edit and preview a colour sequence, or drop a Rhythia or SS+ colour file into the picker. The profile button opens the profile manager. Library art fades between albums. Play starts in **Void**, on true black with a thin squircle mesh, a subtle border, a solid white cursor and a short tapered trail. The upper corners show track progress, score and stars. Combo is centered above the playfield. A single energy bar sits below it.
+The filter beside search has separate **Favourites first** and **Liked only** choices. The **Discover** tab includes the legacy offline catalogue. Open **Mods** beside Play to see the icon palette. Hover or tab to a symbol to see its effect and current state. Pick a classic speed or fine-tune the rate with − and +. In **Settings → Notes**, click the palette name to edit and preview a colour sequence, or drop a Rhythia or SS+ colour file into the picker. The profile button opens the profile manager. Library art fades between albums. Play starts in **Void**, on true black with a thin squircle mesh, a subtle border, a solid white cursor and a short tapered trail. The upper corners show track progress, score and stars. Combo is centered above the playfield. A single energy bar sits below it.
 
 - Search across six categories in **Settings**. **Notes** contains approach rate and note meshes. **Cursor** contains cursor size, tablet mode, colour and trail controls. **Visuals** controls the border, grid, custom image, HUD and world.
-- **General** includes UI scale, FPS, VSync, render scale, language, replay settings and [Discord presence](docs/discord.md). **Gameplay** includes the practice start time. Practice runs skip best scores and replay saves.
+- **General** includes UI scale, FPS, VSync, render scale, language, replay settings and [Discord presence](docs/discord.md). **Mods** includes the practice start time. Practice runs skip best scores and replay saves.
 - **Audio** lets you select an output and hear a test. Automatic previews play from the beginning through the full track. New profiles enable them by default.
 - **Radio** plays your filtered library continuously, starting with the selected song. Click the progress bar to seek, or use shuffle, previous, pause, next and stop. Browse other songs without interrupting playback. Press P on another song to switch to it. Starting a map stops radio.
 - **Solo play** gives you two seconds to get ready unless Skip intro is on. After the last note you can listen to the ending or press Space to see results immediately.
@@ -81,7 +82,7 @@ The Windows distribution lands under `build/windows` unless `-Destination` is se
 
 This is a playable development build. The local fork preserves upstream history at c087830, plus a separate `reference/redot-26.2` branch containing the previously uncommitted Redot source and selected legacy edits. The working branch is `sylphia`. It targets the newer single-player project and adds private duels. No upstream or public repository was modified.
 
-Current differences include English, French and Spanish interface coverage, a smaller selection of bundled worlds and presentation options, and no VR, automatic update service, executable mod worlds, Steam matchmaking, relay, or ranked service. Some lower-level errors remain in English. Menus remain centered on ultrawide displays. The playfield keeps square proportions while the HUD moves to the edges. Cover decoding, imports and replay file validation can still block briefly on large files. The game has not passed broad hardware, input-latency, accessibility or internet playtesting. See [roadmap](ROADMAP.md) and [validation](docs/validation.md).
+Current differences include English, French and Spanish interface coverage, a smaller selection of bundled worlds and presentation options, and no VR, executable mod worlds, Steam matchmaking, relay, or ranked service. Some lower-level errors remain in English. Menus remain centered on ultrawide displays. The playfield keeps square proportions while the HUD moves to the edges. Cover decoding, imports and replay file validation can still block briefly on large files. The game has not passed broad hardware, input-latency, accessibility or internet playtesting. See [roadmap](ROADMAP.md) and [validation](docs/validation.md).
 
 ## Credits and distribution
 

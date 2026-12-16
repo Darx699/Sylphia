@@ -1,4 +1,4 @@
-Sylphia 0.6.0
+Sylphia 0.6.1
 
 Original Sylphia work is covered by LICENSE.txt in the game directory.
 The earlier project by Basil is credited in Basil-MIT.txt.
@@ -6,11 +6,11 @@ Redot and Godot engine notices are in Redot-notices.txt.
 Nim runtime terms are in Nim-license.txt.
 Lato font terms are in OFL.txt.
 Phosphor Icons Core 2.1.1 terms are in Phosphor-LICENSE.txt.
-The mod icons use tinted duotone artwork, including a modified pause icon.
+The mod atlas uses generated artwork based on Rhythia 2 speed icons.
 Radio uses the broadcast, pause, skip-back and skip-forward icons.
 
-The game uses the supplied Sylphia branding, local note meshes, original
-synthesized feedback sounds and visual resources from the project.
+The game uses the supplied Sylphia branding, local note meshes, the Rhythia 2
+hitsound, synthesized feedback sounds and visual resources from the project.
 The legacy Rhythia MapDB snapshot is a metadata catalogue for Discover.
 It does not include song audio. Map and music rights stay with the
 respective creators. Neither a listing nor a download grants permission

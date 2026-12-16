@@ -1,18 +1,21 @@
 ## The camera uses the full viewport. Keep the 720-unit hit plane centred,
 ## then scale menus and the HUD independently of pointer coordinates.
 var prevScale = 0.0
+var prevAdaptive = false
 proc layout(n:Gd) =
   let dimensions = n.call("get_viewport").call("get_visible_rect").rectSize
-  if dimensions.x < 1 or dimensions.y < 1: return
+  if dimensions.x <= 6 or dimensions.y <= 6: return
   let w = dimensions.x.float
   let h = dimensions.y.float
-  if not layoutDirty and viewW==w and viewH==h and prevScale == pref.uiScale: return
+  if not layoutDirty and viewW==w and viewH==h and prevScale == pref.uiScale and prevAdaptive == pref.adaptiveUi: return
   layoutDirty = false
   viewW = w
   viewH = h
   prevScale = pref.uiScale
+  prevAdaptive = pref.adaptiveUi
   # Fit all interactive controls even when a large text scale is requested.
   menuScale = min(pref.uiScale,min((w-6)/1208,(h-6)/680))
+  keepVisible()
   n.call("set_position",vec(w/2-640,h/2-360))
   for layer in [blank,surface,backdrop]: layer.call("set_size",vec(w,h))
   material.call("set_shader_parameter","viewport_size",vec(w,h))

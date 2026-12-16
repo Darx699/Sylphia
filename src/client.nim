@@ -4,11 +4,12 @@ import std/[algorithm, math, os, random, sets, strutils, tables, times]
 from std/unicode import Rune, toUTF8, runeSubStr, runeLen
 import redot, canvas, sound, charts, libraryworker, profile, rhythm, replays, peer, album
 import trail, sources, bulk, presence, colorpair
+import updates
 import importer, migration, catalog, worlds, prepare, mapshare
 
 type
-  LoadMode = enum idleLoad, soloLoad, queueLoad, tapeLoad, duelLoad, previewLoad
-  Page = enum libraryPage, duelPage, tapesPage, configPage, catalogPage, playing, paused, results, importPage
+  LoadMode = enum idleLoad, soloLoad, queueLoad, tapeLoad, duelLoad, previewLoad, rankLoad
+  Page = enum libraryPage, duelPage, tapesPage, configPage, catalogPage, playing, paused, results, importPage, rankPage
   Field = enum inactive, searchField, ipField, nameField, tintField, settingField, catalogField
 
   Flash = tuple[x,y,born:float, hit:bool]
@@ -50,6 +51,7 @@ var
   selected, scroll, sortBy, filterDiff, tab, screenFrame: int
   onlyFav, scanning, showHelp, confirmDelete: bool
   popover, hoverHint: string
+  updateTag: string
   message, query, nameEntry, tintEntry: string
   address = "127.0.0.1"
   time, until, saveTimer: float
@@ -61,7 +63,7 @@ var
   chart: Chart
   game: Session
   replay: Replay
-  isReplay, isDuel, queued, personalBest: bool
+  isReplay, isDuel, isRanked, queued, personalBest: bool
   latestTape: string
   total: Summary
   cx, cy, resumeIn: float
@@ -84,6 +86,13 @@ template report(s: string) =
   message = s
   until = time+4.0
   echo "Sylphia: ", message
+
+const maxLibraryRows = 12
+proc libraryRows(): int =
+  # Reserve space for the navigation, filters and queue before adding rows.
+  if not pref.adaptiveUi: return 4
+  clamp(4 + int((viewH/menuScale - 720) / 86), 4, maxLibraryRows)
+proc libraryLift(): float = (libraryRows()-4).float * 43
 
 include backdrops
 
@@ -119,7 +128,7 @@ proc transitionTo(next: Page) =
   reset previousPage
   if headless or pref.reduced or screenFrame < 1 or "--verify" in args or next == page or
       (page in {playing,paused} and next in {playing,paused}) or
-      (next == playing and (pref.disableIntro or practice or isDuel)): return
+      (next == playing and (pref.disableIntro or practice or isDuel or isRanked)): return
   # Capture only at page boundaries, never during chart playback.
   try:
     let img = canvas.canvas.call("get_viewport").call("get_texture").call("get_image")
@@ -173,8 +182,9 @@ func artist(s: Song): string =
   if pieces.len > 1: pieces[0] else: s.creator
 proc keepVisible() =
   let i = matchesIdx.find(selected)
-  if i >= 0: scroll = clamp(scroll, max(0, i-3), i)
-  scroll = clamp(scroll, 0, max(0, matchesIdx.len-4))
+  let rows = libraryRows()
+  if i >= 0: scroll = clamp(scroll, max(0, i-rows+1), i)
+  scroll = clamp(scroll, 0, max(0, matchesIdx.len-rows))
 proc filter() =
   matchesIdx.setLen(0)
   let text = query.toLowerAscii.strip
@@ -253,7 +263,11 @@ proc disconnect() =
   useHostRules = false
   if net != nil: net.close()
   net = nil
+proc leaveRanked()
 proc leavePlay() =
+  if isRanked:
+    leaveRanked()
+    return
   outro = false
   stopMusic()
   if isDuel: disconnect()
@@ -280,12 +294,13 @@ proc request(s: Song, mode: LoadMode) =
   loading = mode
 
 include radio
+include online
 proc prepareNoteAngles()
 proc launch(watch = false, duel = false) =
   outro = false
   practiceLead = 0
-  let rules = if watch: replay.rules elif duel: lobbyRules() else: pref.rules
-  practice = not duel and not watch and pref.practiceMs > 0
+  let rules = if isRanked: defaultRules() elif watch: replay.rules elif duel: lobbyRules() else: pref.rules
+  practice = not isRanked and not duel and not watch and pref.practiceMs > 0
   var startUs = 0'i64
   if practice:
     startUs = min(pref.practiceMs.int64*1000,chart.notes[^1].timeUs)
@@ -305,9 +320,11 @@ proc launch(watch = false, duel = false) =
   bursts.setLen(0)
 
   if watch: replay.rewind()
-  elif pref.recordReplays and not practice: replay = newReplay(chart.song.id, chart.song.fingerprint, rules, pref.replayMode, pref.replayLimit)
-  let delay = if duel: 1_200_000+net.untilStartMs()*1000 elif pref.disableIntro: 0 else: 2_000_000
-  let extra = if duel or pref.disableIntro: 0 else: max(0,pref.offset*1000)
+  elif pref.recordReplays and not practice:
+    replay = newReplay(chart.song.id, chart.song.fingerprint, rules, pref.replayMode, pref.replayLimit)
+    replay.noPause = pref.noPause and not (duel or isRanked)
+  let delay = if isRanked: rankDelay elif duel: 1_200_000+net.untilStartMs()*1000 elif pref.disableIntro: 0 else: 2_000_000
+  let extra = if isRanked: pref.offset*1000 elif duel or pref.disableIntro: 0 else: max(0,pref.offset*1000)
   cue(rules.speed, pref.music, int64(delay.float*rules.speed)+extra)
   if practice:
     practiceTarget = startUs
@@ -360,6 +377,11 @@ proc takePrepared() =
       if radio:
         describeTrack(radioSong,chart.recordingName)
         if radioPaused: hold(true)
+    of rankLoad:
+      if page == rankPage and rankCode != "" and chart.song.fingerprint == rankFp:
+        rankPrepared = true
+        rankSend("ready")
+      else: report("Chart changed. Refresh your library.")
     of duelLoad:
       if connected and net.matched and not net.ready and net.remoteFingerprint == chart.song.fingerprint:
         net.toggleReady()
@@ -382,7 +404,7 @@ proc publishStats() =
 proc finish() =
   outro = false
   stopMusic()
-  if game.failed and pref.autoRetry and not isDuel and not isReplay:
+  if game.failed and pref.autoRetry and not isRanked and not isDuel and not isReplay:
     launch()
     return
   changePage(results)
@@ -413,7 +435,7 @@ proc pauseGame() =
   if outro:
     finish()
     return
-  if isDuel:
+  if isDuel or isRanked:
     return
   if pref.noPause and not isReplay:
     return
@@ -483,7 +505,15 @@ proc stepGame(dt: float) =
     cy+=vel*(inp.call("get_action_strength", "ui_down").number-inp.call("get_action_strength",
         "ui_up").number)
     clampCursor()
-    game.step(t, cx, cy)
+    if isRanked:
+      if t < -300_000:
+        game.timeUs = t
+        return
+      if t-rankLast < 4167: return
+      rankLast = t
+      rankTrace.appendSample(t,cx,cy)
+      game.step(t,fixedAim(cx),fixedAim(cy))
+    else: game.step(t, cx, cy)
     if pref.recordReplays and not practice: replay.capture(game, cx, cy)
   path.sample(cx,cy,tickSeconds())
   while bursts.len > 0 and time-bursts[0].born > 0.19: bursts.delete(0)
@@ -496,6 +526,9 @@ proc stepGame(dt: float) =
       else: bursts.add (n.x.float,n.y.float,time,j.hit)
   if isDuel: publishStats()
   if game.done:
+    if isRanked:
+      if game.failed: rankMessage = "Failed runs earn no PP"
+      else: rankSend("submit")
     if not game.failed and not musicEnded():
       outro = true
       held = ""

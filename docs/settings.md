@@ -4,14 +4,14 @@
 
 In **Profiles**, type a display name and click **Rename** to preserve the current profile's settings, favourites and scores. **Save as new profile** creates another profile. The [migration guide](migration.md) covers importing other clients' settings.
 
-Press **Ctrl+O** from the library or open the gear. Search in English or the active interface language. Search ignores case and common French and Spanish accents. Click a number to type its value. Enter accepts the change and Escape cancels it. Decimal points and commas both work. Use plus and minus for small adjustments and arrows for text choices. The wheel changes the value under the cursor or moves between pages. Tab, Shift+Tab and Enter support keyboard navigation.
+Press **Ctrl+O** from the library or open the gear. Search in English or the active interface language. Search ignores case and common French and Spanish accents. Click a number to type its value. Enter accepts the change and Escape cancels it. Decimal points and commas both work. Use plus and minus for small adjustments and arrows for text choices. The wheel scrolls through rows, including when over a value. You can also drag the scrollbar. Tab, Shift+Tab and Enter support keyboard navigation.
 
 **Angled notes** rotates each note toward the next distinct position. Stacked notes share a direction. The final stack stays upright. This defaults on and has no effect on judgement or score.
 
 | Tab | Controls |
 |---|---|
 | General | Language, UI scale, fullscreen, borderless mode, motion, VSync, frame cap, 3D render scale, FPS counter, Discord, online access, intro and recording settings |
-| Gameplay | Speed, judgment, practice start, modifiers, energy, camera and parallax |
+| Gameplay | Speed, judgment, modifiers, energy, camera and parallax |
 | Notes | Approach speed, spawn distance, fade length, note size, mesh, palette, opacity, pushback, spawn, half ghost, angled notes, spin and hit or miss effects |
 | Visuals | World, custom image, approach guides, independent grid and border, rainbow grid and HUD, HUD placement and individual readouts |
 | Cursor | Size, colour, visibility, sensitivity, mouse mode, tablet, absolute scale, mouse capture, inversion, facing, spin, trail taper, fade, duration, detail, opacity and width |
@@ -34,7 +34,7 @@ In **Gameplay → Camera mode**, Reverse lock moves the camera opposite the curs
 
 ## Modifiers
 
-Press **M** from the library. Hover or tab through modifiers to see which are active and what they change. The speed buttons use the classic ratios of 1/1.35, 1/1.25, 1/1.15, normal, 1.15×, 1.25×, 1.35× and 1.45×. The display rounds to two decimals. The timing and replay code use the full rate. Use − and + below the description for custom speeds from 0.25× to 4× in 0.05× steps. Reset clears the modifiers and restores normal speed.
+Press **M** from the library. Hover or tab through modifiers to see which are active and what they change. The speed buttons use the classic ratios of 1/1.35, 1/1.25, 1/1.15, normal, 1.15×, 1.25×, 1.35× and 1.45×. The display rounds to two decimals. The timing and replay code use the full rate. Enter a custom speed from 0.25× to 4× or use − and + for 0.05× steps. Enter a solo **Practice start** in seconds or m:ss. Reset clears the modifiers, restores normal speed and resets practice to zero.
 
 ## Input and display
 
@@ -51,3 +51,14 @@ Use **Audio → Test audio** to play a sample. The meter shows the game's output
 ## Compatibility
 
 The settings baseline is the local Redot 26.2 client. There are 100 adjustable rows plus device selection, image import and profile actions. Spawn-ahead time is derived from approach rate, speed and spawn distance. Volume is a percentage up to unity gain. The interface offers English, French and Spanish. Each profile has one custom colour set in addition to the shipped palettes. Meshes and effects use the shipped choices. Legacy executable scenes, external shader packs and Godot 3 experimental options are outside this build.
+
+
+## New in 0.6.1
+
+**Esc** pauses solo play. Press it again to leave, or press Enter to resume. **R** gives up and the backtick key retries. Pause buttons respond on the first click. Duels and the Disable pause modifier still allow holding Esc to leave.
+
+**Adaptive UI** fits four to twelve library rows depending on the height available at your UI scale. Turn it off to keep four rows. **Open user folder** is available in Settings and under More in the library.
+
+**Half ghost strength** controls the fade near impact. The default strength is 60% when Half ghost is enabled. Angled notes mark diagonal jump landings with a fixed 45° turn. Stacks, continuous streams and A/V turns stay upright. **Replay mod badges** shows recorded modifiers and speed during playback. Older replays may lack the Disable pause flag.
+
+With online access on, the Windows client checks the itch.io Windows channel once per launch. The notice links to the project page. Install with the itch app for automatic updates.

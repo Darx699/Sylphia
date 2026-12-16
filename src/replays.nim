@@ -23,6 +23,7 @@ type
     x, y: float32
 
   Replay* = object
+    noPause*: bool
     chartId*, fingerprint*: string
     rules*: Rules
     version*: int
@@ -171,7 +172,8 @@ proc encodeReplay*(rep: Replay, s: Session): string =
   result.put(5, 2)
   result.put(0, 2)
   result.put(0, 4) # fill payload size after the end event
-  result.putText("sylphia-" & sha256Hex(rep.chartId & rep.fingerprint & $rep.endUs &
+  # Store the presentation-only flag in the opaque ID so v5 readers still work.
+  result.putText((if rep.noPause: "sylphia-np-" else: "sylphia-") & sha256Hex(rep.chartId & rep.fingerprint & $rep.endUs &
     s.rules.rulesKey & $s.score)[0 ..< 24])
   result.putText(rep.chartId)
   result.putText(rep.fingerprint)
@@ -287,7 +289,9 @@ proc decodeReplay*(data: string): Replay =
     require(read(4) + 44 == data.len, "size mismatch")
     limit -= 32
     require(sha256(data.toOpenArray(0, limit-1)) == data[limit .. ^1], "checksum mismatch")
-    require(text(MaxIdentity).len > 0, "empty recording ID")
+    let recordingId = text(MaxIdentity)
+    require(recordingId.len > 0, "empty recording ID")
+    result.noPause = recordingId.startsWith("sylphia-np-")
     result.chartId = text(MaxIdentity)
     result.fingerprint = text(MaxIdentity)
     require(result.fingerprint.len > 0, "missing chart revision")
