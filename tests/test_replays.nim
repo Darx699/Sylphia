@@ -46,6 +46,17 @@ proc record(): tuple[rep: Replay, s: Session] =
   (rep, s)
 
 suite "Sylphia replays":
+  test "classic speed buttons match legacy codes and numeric replay rules":
+    for i,code in ["---","--","-","=","+","++","+++","++++"]:
+      let rate = [1/1.35,1/1.25,1/1.15,1.0,1.15,1.25,1.35,1.45][i]
+      check speedPresets[i] == rate
+      check decodeReplay(fixture(4, "s:" & code)).rules.speed == rate
+      var rules = defaultRules()
+      rules.speed = rate
+      let rec = newReplay(chartId, fingerprint, rules)
+      let data = encodeReplay(rec,newSession(notes,rules))
+      check decodeReplay(data).rules.rulesKey == rules.rulesKey
+
   test "cursor recording rates and caps leave exact judgments intact":
     let chart = @[Note(timeUs: 20_000)]
     let rules = defaultRules()

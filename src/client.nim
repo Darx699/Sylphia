@@ -3,7 +3,7 @@
 import std/[algorithm, math, os, random, sets, strutils, tables, times]
 from std/unicode import Rune, toUTF8, runeSubStr, runeLen
 import redot, canvas, sound, charts, libraryworker, profile, rhythm, replays, peer, album
-import trail, sources, bulk, presence
+import trail, sources, bulk, presence, colorpair
 import importer, migration, catalog, worlds, prepare
 
 type
@@ -375,8 +375,11 @@ func cycle(t:float):Ink
 proc heading(title, sub:string)
 include importpage
 include options
+include picker
 include controls
+proc settingHint(id: int): string
 include screens
 include panels
 include playfield
+include preview
 include lifecycle

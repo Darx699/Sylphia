@@ -113,6 +113,9 @@ proc turned*(x,y,z,size,xx,yy,zz:float):Gd =
   m[10]=y.float32
   m[11]=z.float32
   wrap(18,addr m)
+proc vec2i*(x, y: int): Gd =
+  var value = [x.int32, y.int32]
+  wrap(6, addr value)
 proc recti*(x, y, w, h: int): Gd =
   var r = [x.int32, y.int32, w.int32, h.int32]
   wrap(8, addr r)
@@ -271,7 +274,7 @@ proc initialize*(get: GetProc, lib: pointer, init: ptr Init, app: AppHooks): uin
   bindApi(getFrom, "get_variant_from_type_constructor")
   bindApi(getTo, "get_variant_to_type_constructor")
   bindApi(getDrop, "variant_get_ptr_destructor")
-  for i in [1, 2, 3, 4, 5, 7, 8, 9, 18, 20, 24, 25, 29, 35]:
+  for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 18, 20, 24, 25, 29, 35]:
     fromType[i] = getFrom(i.cint)
     toType[i] = getTo(i.cint)
   dropName = getDrop(21)

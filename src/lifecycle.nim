@@ -160,14 +160,14 @@ proc snapshot(n: Gd, name: string) =
   let img = n.call("get_viewport").call("get_texture").call("get_image")
   let err = img.call("save_png", userDir/(name & ".png")).integer
   echo "CAPTURE ", name, " error=", err
-  if name == "mods":
+  if name in ["mods", "palette"]:
     let w = img.call("get_width").integer.int
     let h = img.call("get_height").integer.int
     let scale = min(w/1280, h/720)
-    let pw = int(606*scale)
-    let ph = int(416*scale)
+    let pw = int((if name == "mods": 680 else: 840).float*scale)
+    let ph = int((if name == "mods": 488 else: 558).float*scale)
     let popup = img.call("get_region", recti((w-pw) div 2, (h-ph) div 2, pw, ph))
-    echo "CAPTURE mods-detail error=", popup.call("save_png", userDir/"mods-detail.png").integer
+    echo "CAPTURE ", name, "-detail error=", popup.call("save_png", userDir/(name & "-detail.png")).integer
 proc verify(n: Gd) =
   ## Isolated runtime smoke path. Never opens a network listener outside loopback.
   if page == playing and not isReplay and game.first < game.notes.len and time-captureAt > 0.08:
@@ -189,6 +189,90 @@ proc verify(n: Gd) =
       motion.call("set_screen_relative", delta)
       motion.call("set_relative", delta)
       singleton("Input").call("parse_input_event", motion)
+  if "--palette-test" in args:
+    if frameNo < 10 or scanning or screenFrame < 4 or time-qaTime < 0.39: return
+    qaTime = time
+    proc pointerAt(x,y:float,click=false) =
+      let pos = vec(viewW/2+(x-640)*menuScale,viewH/2+(y-360)*menuScale)
+      let event = create(if click: "InputEventMouseButton" else: "InputEventMouseMotion")
+      event.call("set_position",pos)
+      if click:
+        event.call("set_button_index",1)
+        event.call("set_pressed",true)
+      input(n,event)
+      if click:
+        event.call("set_pressed",false)
+        input(n,event)
+    case qaStep
+    of 0:
+      choose(1)
+      action("mods")
+      for i,speed in speedPresets:
+        action("preset:" & $i)
+        if pref.rules.speed != speed or popover != "mods": echo "QA FAILED speed ",i
+      action("mod:8")
+      if pref.rules.speed != 1.50: echo "QA FAILED custom"
+    of 1:
+      pointerAt(460,355,true)
+      if pref.rules.speed != 0.8: echo "QA FAILED preset input"
+      pointerAt(892,239,true)
+    of 2:
+      snapshot(n,"mods")
+      pointerAt(892,239,true)
+      action("dismiss")
+      action("config")
+      action("tab:2")
+      pointerAt(1047,263)
+    of 3:
+      snapshot(n,"hints")
+      pointerAt(1047,263,true)
+      if popover != "palette": echo "QA FAILED opening picker"
+    of 4:
+      # Exercise dragging across the hue strip with the primary button down.
+      pointerAt(389,456,true)
+      let press = create("InputEventMouseButton")
+      press.call("set_position",vec(viewW/2+(389-640)*menuScale,viewH/2+96*menuScale))
+      press.call("set_button_index",1)
+      press.call("set_pressed",true)
+      input(n,press)
+      let drag = create("InputEventMouseMotion")
+      drag.call("set_position",vec(viewW/2-180*menuScale,viewH/2+96*menuScale))
+      drag.call("set_button_mask",1)
+      input(n,drag)
+      if abs(draft.hsv.h-186/340)>0.001: echo "QA FAILED drag"
+      press.call("set_pressed",false)
+      input(n,press)
+      pointerAt(498,277,true)
+      if draft.selection != customPalette or draft.colors == pref.noteColors: echo "QA FAILED SV"
+      pointerAt(503,217,true)
+      pointerAt(399,500,true)
+      for ch in "F495FF": key(0,ord(ch),false,false)
+      key(enterKey,0,false,false)
+      if draft.colors[1] != 0xF495FF: echo "QA FAILED hex"
+    of 5:
+      snapshot(n,"palette")
+      pointerAt(941,573,true)
+      persist()
+      let saved = loadData(savePath)
+      if pref.palette != customPalette or pref.customPair[1] != 0xF495FF or
+          saved.profiles[0].noteColors != draft.colors: echo "QA FAILED save"
+      action("palette")
+      action("swapPair")
+      key(escKey,0,false,false)
+      if pref.customPair[1] != 0xF495FF: echo "QA FAILED cancel"
+      action("tab:1")
+      action("settingPage:1")
+      adjust(37,1)
+      adjust(37,1)
+      if pref.cameraMode != reverseLock or parallax() >= 0: echo "QA FAILED reverse"
+      pointerAt(1062,334)
+    of 6:
+      snapshot(n,"reverse")
+      echo "QA PALETTE complete ",pref.noteColors," rate ",pref.rules.speed," camera ",parallax()
+      quitSoon = true
+    else: discard
+    inc qaStep
+    return
   if "--ui-test" in args:
     if frameNo<10 or scanning: return
     if screenFrame<4 or time-qaTime<0.24: return
@@ -527,6 +611,7 @@ proc tick(n: Gd, dt: float64) =
   if "--verify" in args: verify(n)
   layout(n)
   updateNotes()
+  updatePreview(n)
   n.call("queue_redraw")
 proc bye(n: Gd) =
   if initialized:
@@ -537,6 +622,7 @@ proc bye(n: Gd) =
     stopCopy()
     stopScan()
     stopLoader()
+    freePreview()
     freeNotes()
     freeAlbums()
     icons.clear()

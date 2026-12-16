@@ -14,6 +14,18 @@ Press **Ctrl+O** from the library or open the gear. Search in English or the act
 
 **Profiles** saves edits automatically. A new named profile starts with your active preferences and favourites. It has separate scores. The original record stays intact. The optional [Rhythia 2 importer](migration.md) reads the old installation.
 
+## Colour and camera
+
+Hover over a row or use Tab to see its explanation at the bottom. In **Notes → Palette**, click the palette name or the colour samples. Select either note colour, then drag the hue strip and the saturation and brightness square. Use the arrow keys on a focused control for small adjustments. The HEX field accepts six hexadecimal digits, including pasted values with a leading #. Swap reverses the order.
+
+The preview animates the selected mesh with the two alternating colours. Reduced motion holds it still. The preview limits extreme note sizes and keeps very transparent notes visible for editing. **Apply** stores your custom pair on this profile. **Cancel** discards the draft. The three built-in pairs remain available. The cursor's Note colour mode follows the active pair.
+
+In **Gameplay → Camera mode**, Reverse lock moves the camera opposite the cursor at the Half lock strength. Parallax adjusts that strength. Absolute mode, tablet mode and reduced motion keep the camera fixed. Search for “reverse lock” to jump to the setting.
+
+## Modifiers
+
+Press **M** from the library. Hover or tab through modifiers to see which are active and what they change. The speed buttons use the classic ratios of 1/1.35, 1/1.25, 1/1.15, normal, 1.15×, 1.25×, 1.35× and 1.45×. The display rounds to two decimals. The timing and replay code use the full rate. Use − and + below the description for custom speeds from 0.25× to 4× in 0.05× steps. Reset clears the modifiers and restores normal speed.
+
 ## Input and display
 
 Tablet mode accepts absolute screen coordinates from Windows pen input, touch or a tablet driver such as OpenTabletDriver in absolute mode. Map the driver to the game display. Fullscreen avoids mapping unused desktop space. Adjust **Absolute scale** to change the active area. Native pressure or tilt features and installing drivers are outside this build.
@@ -28,4 +40,4 @@ Use **Audio → Test audio** to play a sample. The meter shows the game's output
 
 ## Compatibility
 
-The settings baseline is the local Redot 26.2 client. There are 100 adjustable rows plus device selection, image import and profile actions. Spawn-ahead time is derived from approach rate, speed and spawn distance. Volume is a percentage up to unity gain. The interface offers English, French and Spanish. Palettes, meshes and effects use the shipped choices. Legacy executable scenes, external shader packs and Godot 3 experimental options are outside this build.
+The settings baseline is the local Redot 26.2 client. There are 100 adjustable rows plus device selection, image import and profile actions. Spawn-ahead time is derived from approach rate, speed and spawn distance. Volume is a percentage up to unity gain. The interface offers English, French and Spanish. Each profile has one custom colour pair in addition to the shipped palettes. Meshes and effects use the shipped choices. Legacy executable scenes, external shader packs and Godot 3 experimental options are outside this build.

@@ -2,6 +2,12 @@
 import std/[json, jsonutils, os, tables]
 import rhythm
 
+const
+  paletteNames* = ["Glacier", "Candy", "Solar", "Custom"]
+  builtInPairs* = [[0x82f3df, 0xb3a4ff], [0xff92bd, 0x90d9ff], [0xffbf55, 0x70e2ff]]
+  customPalette* = builtInPairs.len
+  reverseLock* = 3
+
 type
   Best* = object
     score*, hits*, misses*, pauses*, combo*: int
@@ -12,6 +18,7 @@ type
     rules*: Rules
     sensitivity*, approach*, parallax*, cursorScale*, noteScale*: float
     offset*, music*, effects*, world*, palette*, mesh*: int
+    customPair*: array[2, int]
     trail*, guides*, grid*, reduced*, absolute*, fullscreen*, autoRetry*, noPause*: bool
     border*, vsync*, borderless*, cameraUnlocked*, disableIntro*: bool
     targetFps*, cameraMode*: int
@@ -39,7 +46,7 @@ type
     profiles*: seq[Profile]
 
 func fresh*(name = "Player"): Profile =
-  Profile(name: name, rules: defaultRules(), sensitivity: 0.5, approach: 40,
+  Profile(name: name, customPair: builtInPairs[0], rules: defaultRules(), sensitivity: 0.5, approach: 40,
     parallax: 6.5, cursorScale: 0.83, noteScale: 1, music: 65, effects: 45, world: 3,
     border: true, vsync: true, renderScale: 1, fov: 70, cameraMode: 1, uiScale: 1, discord: true,
     master: 100, menu: 40, autoPreview: true, hitSound: true, missSound: true, online: true, lockMouse: true,
@@ -50,15 +57,26 @@ func fresh*(name = "Player"): Profile =
     showAccuracy: true, showGrade: true, showConfig: true, farHud: true, absoluteScale: 1,
     recordReplays: true, replayMode: 1)
 
+func noteColors*(p: Profile): array[2,int] =
+  if p.palette == customPalette: p.customPair else: builtInPairs[p.palette]
+
+func cameraFactor*(p: Profile, edge: float): float =
+  if p.reduced or p.absolute or p.tablet: return 0
+  let follow = 0.025*p.parallax
+  let amount = [0.0, follow, 1.0, follow][p.cameraMode] + edge*p.edgeDrift*0.03
+  let gain = if p.cameraUnlocked: amount else: min(amount, 0.94)
+  if p.cameraMode == reverseLock: -gain else: gain
+
 func valid*(p: Profile): bool =
   p.name.len in 1..64 and p.rules.valid and p.sensitivity in 0.01..10.0 and
     p.approach in 0.05..120.0 and p.parallax in 0.0..50.0 and p.music in 0..100 and
     p.effects in 0..100 and p.offset in -2000..2000 and p.world in 0..259 and
-    p.mesh in 0..2 and not p.rules.legacyScoring and p.palette in 0..2 and
+    p.mesh in 0..2 and not p.rules.legacyScoring and p.palette in 0..customPalette and
+    p.customPair[0] in 0..0xFFFFFF and p.customPair[1] in 0..0xFFFFFF and
     p.cursorScale in 0.05..10.0 and p.noteScale in 0.05..10.0 and
     p.targetFps in 0..1000 and p.renderScale in 0.25..2.0 and p.fov in 30.0..150.0 and
     p.uiScale in 0.75..1.35 and
-    p.cameraMode in 0..2 and p.audioOutput.len <= 1024 and p.master in 0..100 and p.menu in 0..100 and
+    p.cameraMode in 0..reverseLock and p.audioOutput.len <= 1024 and p.master in 0..100 and p.menu in 0..100 and
     p.practiceMs in 0..86_400_000 and p.spawnDistance in 1.0..200.0 and
     p.fadeLength in 0.0..1.0 and p.noteOpacity in 0.0..1.0 and
     p.spinX in -3600.0..3600.0 and p.spinY in -3600.0..3600.0 and p.spinZ in -3600.0..3600.0 and

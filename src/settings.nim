@@ -7,6 +7,8 @@ proc settingsText(en, fr, es: string): string =
   of 2: es
   else: en
 
+include settinghints
+
 proc localSetting(id: int): string =
   case id
   of 96: settingsText("UI scale", "Échelle de l’interface", "Escala de interfaz")
@@ -48,6 +50,10 @@ proc matchingSettings(): seq[int] =
         case id
         of 23: names.add " approach speed note speed"
         of 24: names.add " image background wallpaper " & tr("Choose image") & " " & tr("Choose a background")
+        of 25: names.add " note colors colours picker custom rgb hex couleurs des notes sélecteur personnalisé colores de notas selector personalizado"
+        of 37:
+          for mode in ["Fixed", "Half lock", "Full lock", "Reverse lock"]:
+            names.add " " & mode & " " & tr(mode)
         of 40: names.add " audio output speakers headphones device " & tr("Audio output") & " " & tr("Test audio")
         of 88..90: names.add " replay " & tr("Replay")
         of 96: names.add " interface size zoom"
@@ -67,10 +73,10 @@ proc matchingSettings(): seq[int] =
 proc drawSettingRow(slot, id: int) =
   let (x, y) = settingPosition(slot)
   let value = optionValue(id)
-  let toggle = value in ["On", "Off"] and id notin [24, 46, 85]
+  let toggle = value in ["On", "Off"] and id notin [24, 25, 46, 85]
   let over = toggle and hot(x, y, settingWidth, settingHeight, "option:" & $(id+1))
   glass(x, y, settingWidth, settingHeight, white.fade(if over: 0.118 else: 0.057), 16, if over: 25 else: 8)
-  rawLabel(x+20, y+35, localSetting(id), 18, white, heavy, if toggle: 336 else: 268)
+  rawLabel(x+20, y+35, localSetting(id), 18, white, heavy, if toggle: 336 elif id == 25: 220 else: 258)
   if toggle:
     let enabled = value == "On"
     let ink = if enabled: mint else: dim
@@ -82,6 +88,14 @@ proc drawSettingRow(slot, id: int) =
     if hot(x+350, y+8, 151, 42, "tint") or edit == tintField:
       glass(x+350, y+8, 151, 42, white.fade(0.10))
     disc(x+286, y+29, 7, rgb(pref.cursorColor))
+  elif id == 25:
+    # +/- are registered last so they retain priority over the row.
+    let active = hot(x, y, settingWidth, settingHeight, "palette")
+    glass(x+350, y+8, 151, 42, mint.fade(if active: 0.21 else: 0.08), 14, if active: 22 else: 0)
+    for i, colour in noteColors(pref):
+      let px = x+263+23*i.float
+      disc(px,y+29,10,white.fade(0.35))
+      disc(px,y+29,8,rgb(colour))
   button(x+304, y+8, 42, 42, "−", "option:" & $(-id-1))
   let display = if id == 85 and edit == tintField: tintEntry.short(10) & "│"
                 elif id == 24 and pref.world >= 4: value
@@ -141,17 +155,34 @@ proc settingsScreen() =
     settingsPage = clamp(settingsPage, 0, last)
     let first = settingsPage * settingsPerPage
     for i in first ..< min(first+settingsPerPage, ids.len): visibleSettings.add ids[i]
-    for slot, id in visibleSettings: drawSettingRow(slot, id)
+    var pointed = if keyboardNav: -1 else: hoveredSetting(pointerX, pointerY)
+    for slot, id in visibleSettings:
+      let start = targets.len
+      drawSettingRow(slot, id)
+      if keyboardNav and focus in start..<targets.len: pointed = id
+    if edit == tintField and 85 in visibleSettings: pointed = 85
+    let audioRow = (tab == 5 and not searching) or (searching and 40 in visibleSettings)
+    let imageRow = (tab == 3 and not searching) or (searching and 24 in visibleSettings)
+    if pointed >= 0:
+      let pos = settingPosition(visibleSettings.find(pointed))
+      glass(pos.x+6, pos.y+15, 3, 28, mint, 1, 0)
+      # Use the empty fifth row on Audio. A full search page has space beside Back.
+      if audioRow and visibleSettings.len > 8:
+        rawLabel(292, 675, settingHint(pointed), 16, mint, regular, if last > 0: 480 else: 909)
+      else:
+        rawLabel(61, if audioRow: 541 else: 604, settingHint(pointed), 18, mint, regular,
+          if imageRow: 889 else: 1140)
     if ids.len == 0:
       rawCenter(60, 363, 1142, settingsText("No matching settings", "Aucun réglage trouvé",
         "No se encontraron ajustes"), 23, white)
       button(516, 392, 238, 46, "Clear", "settingClear")
-    elif (tab == 5 and not searching) or (searching and 40 in visibleSettings):
+    elif audioRow:
       drawAudioPicker()
-    elif (tab == 3 and not searching) or (searching and 24 in visibleSettings):
-      label(61, 604, "Drop an image here or choose a file. Select Void for pure black.", 17, dim, regular, 882)
+    elif imageRow:
+      if pointed < 0:
+        label(61, 604, "Drop an image here or choose a file. Select Void for pure black.", 17, dim, regular, 882)
       button(977, 574, 225, 46, "Choose image", "image")
-    elif not searching:
+    elif pointed < 0 and not searching:
       let help = case tab
         of 0:
           if settingsPage == 0: "Frame limit 0 is uncapped. Field of view affects both the camera and hit plane."
@@ -160,7 +191,9 @@ proc settingsScreen() =
         of 2: "Approach rate and spawn distance together set how far ahead notes appear."
         of 4:
           if settingsPage == 0: "Select the cursor colour to type an RGB hex code. Press Enter to apply."
-          else: "Trail detail limits the number of samples. Smart trail filters stationary points."
+          else: settingsText("Smart trail shortens long strokes to keep notes visible.",
+            "La traînée intelligente raccourcit les longs tracés pour garder les notes visibles.",
+            "La estela inteligente acorta los trazos largos para que se vean las notas.")
         else: ""
       label(61, 604, help, 17, dim, regular, 1140)
     if last > 0:

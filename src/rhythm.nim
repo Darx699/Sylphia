@@ -4,6 +4,8 @@ import std/[algorithm, math]
 import ./charts
 
 const
+  speedCodes* = ["---", "--", "-", "=", "+", "++", "+++", "++++"]
+  speedPresets* = [1.0/1.35, 1.0/1.25, 1.0/1.15, 1.0, 1.15, 1.25, 1.35, 1.45]
   DefaultWindowUs* = 55_000'i64
   DefaultHitbox* = 1.14
   ResumeDurationUs* = 750_000'i64

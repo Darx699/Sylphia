@@ -77,6 +77,14 @@ suite "Read-only Rhythia 2 migration":
     check p.rules.hitbox == 0.05 and p.rules.speed == 4 and p.sensitivity == 0.5
     check readFile(primary) == repeat('[', 100_000)
 
+  test "reverse-lock presets keep negative motion and its magnitude":
+    let root = createTempDir("migration-", "", getAppDir())
+    defer: removeDir(root)
+    writeFile(root/"settings.json", """{"schema_version":2,"settings":{"parallax":10,"ui_parallax":-2.28}}""")
+    let p = migrate(root)
+    check p.valid and p.cameraMode == reverseLock and p.uiParallax == 2.28
+    check p.cameraFactor(0) == -0.25
+
   test "camera, HUD, note, cursor, borders and replay preferences migrate independently":
     let root = createTempDir("migration-", "", getAppDir())
     defer: removeDir(root)

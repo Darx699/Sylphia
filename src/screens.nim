@@ -118,6 +118,7 @@ proc libraryScreen() =
     if not connected: iconKey(1034, y, "queue", "queue", "Add to queue   Q", true, false, 54)
     let activeMods = pref.rules != defaultRules() or pref.noPause
     let overMods = hot(1075,y-27,78,54,"mods")
+    if overMods: hoverHint = tr("Mods") & "   ·   " & pref.rules.speed.fmt(2) & "×   M"
     glass(1075,y-27,78,54,if activeMods: mint.fade(0.18) elif overMods: white.fade(0.18) else: white.fade(0.08),26,14)
     center(1075,y+6,78,"Mods",16,if activeMods: mint else: white)
     if pb.hits+pb.misses > 0:
@@ -125,6 +126,9 @@ proc libraryScreen() =
           "    ·    " & pb.grade, 15, dim, regular)
 
 proc drawPopover() =
+  if popover=="palette":
+    pickerPopup()
+    return
   if popover=="mods":
     modsPopup()
     return

@@ -10,26 +10,91 @@ const modIcons = [
   (id: 20, asset: "mods/pause-slash", size: 38.0)
 ]
 
+const speedMarks = ["−−−", "−−", "−", "Normal", "+", "++", "+++", "++++"]
+
+proc modText(en, fr, es: string): string =
+  case languageId
+  of 1: fr
+  of 2: es
+  else: en
+
+proc speedDescription(rate: float): string =
+  if rate == 1:
+    result = modText("Original song speed", "Vitesse d’origine", "Velocidad original")
+  else:
+    result = $(round(abs(rate-1.0)*100.0).int) &
+      (if rate < 1:
+        modText("% slower", " % plus lent", " % más lento")
+      else:
+        modText("% faster", " % plus rapide", " % más rápido"))
+  if selected in 0..<songs.len and current.durationUs > 0:
+    result.add "   ·   " & modText("Duration", "Durée", "Duración") &
+      "  " & stamp(round(current.durationUs.float/rate).int64)
+
+proc lastModTargetHot(): bool =
+  if keyboardNav: focus == targets.high
+  else: targets[^1].contains(pointerX,pointerY)
+
 proc modsPopup() =
   targets.setLen(0)
   discard hot(0,0,1280,720,"dismiss")
-  box(-2000,-1200,5280,3120,rgb(0x02030a,0.68))
-  glass(361,172,558,376,rgb(0x161b29,0.98),30,17)
-  label(395,225,"Mods",27,white,heavy)
-  button(752,192,128,40,"Reset","resetMods")
-  var caption = tr("Choose modifiers")
+  box(-2000,-1200,5280,3120,rgb(0x02030a,0.65))
+  glass(320,136,640,448,rgb(0x141a29,0.955),30,18)
+  label(356,184,"Mods",27,white,heavy,295)
+  let speed = pref.rules.speed
+  var headingText = tr("Speed") & "   " & speed.fmt(2) & "×"
+  var hintText = speedDescription(speed)
+  button(812,155,112,40,"Reset","resetMods")
+  if lastModTargetHot():
+    headingText = tr("Reset")
+    hintText = modText("Clear these modifiers and return to normal speed.",
+      "Désactive ces modificateurs et rétablis la vitesse d’origine.",
+      "Desactiva los modificadores y recupera la velocidad original.")
+
   for i,item in modIcons:
-    let id = item.id
-    let x = 395.0+(i mod 4).float*124.0
-    let y = 257.0+(i div 4).float*83.0
-    let on = optionValue(id) == "On"
-    let over = hot(x,y,114,72,"mod:" & $id)
-    if over: caption=tr(optionName(id))
-    glass(x,y,114,72,if on: mint.fade(0.17) elif over: white.fade(0.16) else: white.fade(0.06),18,if on: 29 else: 9)
-    icon(item.asset, x+57, y+36, item.size, if on: mint else: white)
-    if on: disc(x+99,y+14,3.5,mint)
-  rawCenter(380,447,520,caption,17,mint)
-  button(395,469,57,46,"−","mod:-8")
-  center(452,499,132,pref.rules.speed.fmt(2) & "×",19,white)
-  button(584,469,57,46,"+","mod:8")
-  button(684,469,196,46,"Done","dismiss",true)
+    let x = 356.0+i.float*72
+    let on = optionValue(item.id) == "On"
+    let over = hot(x,207,64,64,"mod:" & $item.id)
+    if over:
+      headingText = tr(optionName(item.id)) & "   ·   " & tr(optionValue(item.id))
+      hintText = settingHint(item.id)
+    let fill = if on: mint.fade(if over: 0.26 else: 0.15)
+               elif over: white.fade(0.16) else: white.fade(0.065)
+    glass(x,207,64,64,fill,17,if on: 29 elif over: 18 else: 8)
+    icon(item.asset, x+32,239,item.size,if on: mint else: white)
+    if on: disc(x+53,218,3,mint)
+
+  label(356,306,"Speed",17,white,heavy,220)
+  if selected in 0..<songs.len and current.durationUs > 0:
+    right(652,306,272,stamp(round(current.durationUs.float/speed).int64),16,dim,regular)
+  for i,rate in speedPresets:
+    let x = 356.0+i.float*72
+    let on = abs(rate-speed) < 0.000001
+    let over = hot(x,324,64,62,"preset:" & $i)
+    if over:
+      headingText = tr("Speed") & "   " & speedMarks[i] & "   ·   " & rate.fmt(2) & "×"
+      hintText = speedDescription(rate)
+    let fill = if on: mint elif over: white.fade(0.17) else: white.fade(0.06)
+    glass(x,324,64,62,fill,15,if on: 0 elif over: 19 else: 8)
+    rawCenter(x+4,350,56,speedMarks[i],if i==3: 15 else: 18,if on: navy else: white)
+    rawCenter(x+3,373,58,rate.fmt(2) & "×",14,if on: navy else: dim,regular)
+
+  # An anchored tooltip keeps every control visible during mouse or Tab navigation.
+  button(356,503,48,48,"−","mod:-8",false,speed>0.25)
+  let slower = speed>0.25 and lastModTargetHot()
+  rawCenter(405,534,135,speed.fmt(2) & "×",20,white)
+  button(541,503,48,48,"+","mod:8",false,speed<4)
+  if slower or (speed<4 and lastModTargetHot()):
+    headingText = modText("Custom speed","Vitesse personnalisée","Velocidad personalizada")
+    hintText = modText("Fine-tune playback in 0.05× steps, from 0.25× to 4×.",
+      "Ajuste la vitesse par pas de 0,05×, de 0,25× à 4×.",
+      "Ajusta la velocidad en pasos de 0,05×, de 0,25× a 4×.")
+  button(750,503,174,48,"Done","dismiss",true)
+  if lastModTargetHot():
+    headingText = tr("Done")
+    hintText = modText("Keep these settings and return to the library.",
+      "Garde ces réglages et retourne à la bibliothèque.",
+      "Guarda estos ajustes y vuelve a la biblioteca.")
+  glass(356,403,568,81,navy.fade(0.44),16,6)
+  rawLabel(376,434,headingText,17,mint,heavy,528)
+  rawLabel(376,462,hintText,16,white,regular,528)

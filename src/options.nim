@@ -60,7 +60,7 @@ proc extraValue(id: int): string =
   of 34: percent(pref.renderScale)
   of 35: onOff(pref.borderless)
   of 36: $pref.fov.int & "°"
-  of 37: ["Fixed", "Half lock", "Full lock"][pref.cameraMode]
+  of 37: ["Fixed", "Half lock", "Full lock", "Reverse lock"][pref.cameraMode]
   of 38: onOff(pref.cameraUnlocked)
   of 39: onOff(pref.disableIntro)
   of 40: $pref.master & "%"
@@ -152,7 +152,7 @@ proc adjustExtra(id, step: int): bool =
     flip(pref.borderless)
     if pref.borderless: pref.fullscreen = true
   of 36: change(pref.fov, 1, 30, 150)
-  of 37: rotate(pref.cameraMode, 3)
+  of 37: rotate(pref.cameraMode, reverseLock+1)
   of 38: flip(pref.cameraUnlocked)
   of 39: flip(pref.disableIntro)
   of 40: pref.master = clamp(pref.master + step*5, 0, 100)

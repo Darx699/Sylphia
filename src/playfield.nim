@@ -2,9 +2,6 @@
 ## grid use the same vertical FOV at the hit plane (z=0).
 const
   cameraZ = 3.75
-  palettes = [[rgb(0x82f3df), rgb(0xb3a4ff)],
-              [rgb(0xff92bd), rgb(0x90d9ff)],
-              [rgb(0xffbf55), rgb(0x70e2ff)]]
   meshFiles = ["thinnersquirclemesh", "squircle", "square"]
 var
   camera, instances, renderer, backdrop, noteEnvironment: Gd
@@ -82,10 +79,7 @@ proc cameraAngle():float = 360/PI*arctan(tan(pref.fov*PI/360)*viewH/720)
 include layout
 
 proc parallax(): float =
-  if pref.reduced or pref.absolute or pref.tablet: return 0
-  let drift = (max(abs(cx-1),abs(cy-1))-0.85).clamp(0,1)*pref.edgeDrift*0.03
-  let amount = [0.0,0.025*pref.parallax,1.0][pref.cameraMode]+drift
-  if pref.cameraUnlocked: amount else: min(amount,0.94)
+  pref.cameraFactor((max(abs(cx-1),abs(cy-1))-0.85).clamp(0,1))
 
 func cycle(t:float): Ink =
   result = rgb(0xffffff)
@@ -96,7 +90,7 @@ func cycle(t:float): Ink =
 proc cursorTint(): Ink =
   case pref.cursorMode
   of 1: cycle(time*2.7)
-  of 2: palettes[pref.palette][game.first mod 2]
+  of 2: rgb(noteColors(pref)[game.first mod 2])
   of 3: [white,mint,lilac,yellow][clamp(game.level-1,0,3)]
   else: rgb(pref.cursorColor)
 
@@ -150,13 +144,15 @@ proc updateNotes() =
   if count > capacity:
     while capacity < count: capacity*=2
     instances.call("set_instance_count", capacity)
+  let pair = noteColors(pref)
+  let colors = [rgb(pair[0]), rgb(pair[1])]
   var index = 0
   for i, n in game.visible(look):
     let z = (n.timeUs-game.timeUs).float*pref.approach/(1e6*game.rules.speed)
     if z < (if pref.pushback: -3.55 else: -0.1): continue
     let visibility = if pref.fadeLength == 0: 1.0 else:
       clamp((pref.spawnDistance-z)/(pref.spawnDistance*pref.fadeLength),0.0,1.0)
-    var color = palettes[pref.palette][i mod 2]
+    var color = colors[i mod 2]
     let intensity = float32(0.13+visibility*0.87)
     color.r *= intensity
     color.g *= intensity
@@ -225,8 +221,9 @@ proc playfield() =
   drawSpace(scale,640,top)
   let hp = clamp(game.energy/game.maxEnergy,0.0,1.0)
   let accent = if pref.rainbowHud: cycle(time*2) else: mint
-  let dx = if pref.reduced: 0.0 else: (1-cx)*pref.uiParallax*0.36
-  let dy = top+(if pref.reduced: 0.0 else: (1-cy)*pref.uiParallax*0.36)
+  let uiMotion = if pref.reduced: 0.0 elif pref.cameraMode == reverseLock: -pref.uiParallax else: pref.uiParallax
+  let dx = (1-cx)*uiMotion*0.36
+  let dy = top+(1-cy)*uiMotion*0.36
   let inset = 640-viewW/(2*scale)+(if pref.farHud: 0.0 else: 95.0)
   let left = 49+inset+dx
   let rightX = 914-inset+dx

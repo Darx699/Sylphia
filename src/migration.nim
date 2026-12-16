@@ -182,7 +182,11 @@ proc migrate*(sourceDir: string, songs: openArray[Song] = []): Profile =
   result.targetFps = round(v.setting("target_fps", 0, 0, 1000)).int
   result.renderScale = v.setting("render_scale", 1, 0.25, 2)
   result.fov = v.setting("fov", 70, 30, 150)
-  result.cameraMode = round(v.setting("camera_mode", 1, 0, 2)).int
+  result.cameraMode = round(v.setting("camera_mode", 1, 0, reverseLock.float)).int
+  # The legacy reverse-lock presets used a negative UI or camera offset.
+  if v.setting("ui_parallax", 0, -50, 50) < 0 or v.setting("parallax", 0, -50, 50) < 0:
+    result.cameraMode = reverseLock
+    result.parallax = abs(v.setting("parallax", 6.5, -50, 50))
   result.cameraUnlocked = v{"camera_unlocked"}.getBool()
   result.disableIntro = v{"disable_intro"}.getBool()
   result.lockMouse = v{"lock_mouse"}.getBool(true)
@@ -202,7 +206,7 @@ proc migrate*(sourceDir: string, songs: openArray[Song] = []): Profile =
   result.showMiss = v{"show_miss_effect"}.getBool()
   result.hitAtCursor = v{"hit_effect_at_cursor"}.getBool(true)
   result.gridParallax = v.setting("grid_parallax", 0, 0, 50)
-  result.uiParallax = v.setting("ui_parallax", 0, 0, 50)
+  result.uiParallax = abs(v.setting("ui_parallax", 0, -50, 50))
   result.edgeDrift = v.setting("edge_drift", 0, 0, 10)
   result.trail = v{"cursor_trail"}.getBool(true)
   result.trailScale = v{"trail_scale"}.getBool(true)

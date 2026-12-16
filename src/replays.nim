@@ -214,17 +214,9 @@ proc readRules(key: string): Rules =
       require(value == "2" and result.legacyScoring, "unsupported scoring version")
       result.legacyScoring = false
     of "s":
-      case value
-      of "---": result.speed = 1.0 / 1.35
-      of "--": result.speed = 1.0 / 1.25
-      of "-": result.speed = 1.0 / 1.15
-      of "=": result.speed = 1.0
-      of "+": result.speed = 1.15
-      of "++": result.speed = 1.25
-      of "+++": result.speed = 1.35
-      of "++++": result.speed = 1.45
-      else:
-        if value.startsWith('c'): result.speed = parseFloat(value[1 .. ^1])
+      let index = speedCodes.find(value)
+      if index >= 0: result.speed = speedPresets[index]
+      elif value.startsWith('c'): result.speed = parseFloat(value[1 .. ^1])
     of "speed": result.speed = parseFloat(value)
     of "hitw_us": result.windowUs = parseBiggestInt(value)
     of "hitw":

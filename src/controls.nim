@@ -65,7 +65,7 @@ proc optionValue(id: int): string =
   of 22: pref.cursorScale.fmt(1)
   of 23: $pref.approach.fmt(2)
   of 24: worldName()
-  of 25: ["Glacier", "Candy", "Solar"][pref.palette]
+  of 25: paletteNames[pref.palette]
   of 26: flag(pref.grid)
   of 27: flag(pref.trail)
   of 28: flag(pref.guides)
@@ -123,7 +123,7 @@ proc adjust(id, step: int) =
   of 24:
     let count = 4+worldsList.len
     switchWorld((pref.world+step+count) mod count)
-  of 25: pref.palette = (pref.palette+step+3) mod 3
+  of 25: pref.palette = (pref.palette+step+paletteNames.len) mod paletteNames.len
   of 26: toggle(pref.grid)
   of 27: toggle(pref.trail)
   of 28: toggle(pref.guides)
@@ -178,6 +178,9 @@ proc action(cmd: string) =
   if cmd == "": return
   if copying:
     if cmd in ["stopCopy","back"]: cancelCopy()
+    return
+  if popover == "palette":
+    pickerAction(cmd)
     return
   if popover != "" and cmd notin ["sort", "filter", "favOnly"]: popover = ""
   if loading == previewLoad: cancelPending()
@@ -240,6 +243,7 @@ proc action(cmd: string) =
     of "tapes":
       refreshTapes()
       changePage(tapesPage)
+    of "palette": beginPicker()
     of "tint":
       tintEntry = ""
       edit = tintField
@@ -278,6 +282,12 @@ proc action(cmd: string) =
     of "options", "filters","mods":
       popover = cmd
       focus = -1
+    of "preset":
+      if i in 0..speedPresets.high:
+        pref.rules.speed = speedPresets[i]
+        dirty()
+        tellPeer()
+      popover = "mods"
     of "mod":
       adjust(abs(i),if i<0: -1 else: 1)
       popover="mods"
@@ -385,7 +395,9 @@ proc key(code, unicode: int, shift, ctrl: bool) =
   if loading notin {idleLoad,previewLoad}:
     if code == escKey: cancelPending()
     return
+  if popover == "palette" and pickerKey(code,unicode,shift,ctrl): return
   if ctrl and code == 79 and page notin {playing,paused,results}:
+    if popover == "palette": pickerAction("dismiss")
     if page==configPage: action("back")
     else: action("config")
     return
@@ -424,6 +436,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
     return
   if code == escKey:
     if popover != "":
+      focus = -1
       popover = ""
       return
     if page == paused:
@@ -497,6 +510,15 @@ proc input(n, e: Gd) =
       held = ""
       pointerHold = false
     keyboardNav = false
+    if popover == "palette":
+      if kind in ["InputEventMouseButton","InputEventScreenTouch"] and not e.call("is_pressed").boolean:
+        dragging = ""
+        return
+      if kind in ["InputEventMouseMotion","InputEventScreenDrag"] and dragging.len > 0:
+        if kind == "InputEventMouseMotion" and (e.call("get_button_mask").integer and 1) == 0:
+          dragging = ""
+        else: pickerDrag(dragging)
+        return
     if page == playing:
       if isReplay: return
       if pref.tablet:
@@ -513,6 +535,14 @@ proc input(n, e: Gd) =
       path.sample(cx,cy,tickSeconds())
     elif kind in ["InputEventMouseButton", "InputEventScreenTouch"] and e.call("is_pressed").boolean:
       let buttonId = if kind == "InputEventScreenTouch": 1 else: e.call("get_button_index").integer
+      if popover == "palette":
+        if buttonId != 1: return
+        for t in targets:
+          if t.contains(pointerX,pointerY):
+            action(t.action)
+            return
+        if pointerX notin 240.0..1040.0 or pointerY notin 101.0..619.0: action("dismiss")
+        return
       if buttonId in [4, 5]:
         let step = if buttonId == 4: -1 else: 1
         if page == libraryPage and not showHelp and popover == "": navigate(step)
