@@ -72,9 +72,11 @@ proc draw(n: Gd) =
         let w = viewW/menuScale
         let h = viewH/menuScale
         picture(art[min(pref.world,4)],640-w/2,360-h/2,w,h,white.fade(0.23))
-    if page notin {results,rankPage}: nav()
+    # Keep the live album layer, without drawing list text under the glass.
+    if page notin {results,rankPage} and popover != "mods": nav()
     case page
-    of libraryPage: libraryScreen()
+    of libraryPage:
+      if popover != "mods": libraryScreen()
     of configPage: settingsScreen()
     of tapesPage: tapesScreen()
     of rankPage: rankScreen()

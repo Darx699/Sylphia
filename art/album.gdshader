@@ -7,6 +7,7 @@ uniform sampler2D album : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D previous : source_color, filter_linear_mipmap, repeat_disable;
 uniform float blend_amount = 1.0;
 uniform float detail = 1.0;
+uniform bool frosted = false;
 uniform float darkness = 0.0;
 uniform vec2 viewport_size = vec2(1280.0,720.0);
 uniform float ui_scale = 1.0;
@@ -29,7 +30,13 @@ void fragment() {
     float edge = smoothstep(0.,.135,min(uv.x,1.-uv.x));
     float mask = edge * smoothstep(58.,157.,p.y)*(1.-smoothstep(286.,503.,p.y));
     mask *= 1.-smoothstep(.355,.55,length((uv-.5)*vec2(.97,1.05)));
-    vec3 color = mix(velvet,jacket(uv,detail < .5 ? 3.8 : 0.),detail*mask*.99);
+    float level = frosted ? 4.6 : (detail < .5 ? 3.8 : 0.);
+    vec3 color = mix(velvet,jacket(uv,level),detail*mask*.99);
+    if (frosted) {
+        // Keep pale jackets from washing out the small speed labels.
+        float light = dot(color,vec3(.2126,.7152,.0722));
+        color *= 1. - .43*smoothstep(.15,.48,light);
+    }
     float grain = fract(52.982 * fract(dot(p,vec2(.06711056,.00583715))))-.5;
     color = mix(color,ink,darkness) + grain*.012;
     COLOR=vec4(color,1.);

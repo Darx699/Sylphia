@@ -75,27 +75,28 @@ proc modValue(x:float,id:int) =
   let y = 447.0
   let enabled = id == 8 or not connected
   let active = numberId == id
-  let over = enabled and hot(x+55,y,170,44,"number:" & $id)
+  let over = enabled and hot(x+56,y,190,46,"number:" & $id)
   let col = if active and numberInvalid: peach elif active or over: mint else: white
-  glass(x+55,y,170,44,col.fade(if active or over: 0.13 else: 0.05),13,if active: 34 else: 6)
-  if active and numberSelected: glass(x+71,y+7,138,30,mint.fade(0.13),9,0)
+  pickerField(x+56,y,190,active,over)
+  if active and numberSelected: glass(x+71,y+8,160,30,mint.fade(0.13),9,0)
   let value = if active:
                 if numberSelected: numberInput
                 else: numberInput[0..<numberCaret] & "│" & numberInput[numberCaret..^1]
               elif id == 8: pref.rules.speed.fmt(2) & "×"
               elif pref.practiceMs == 0: tr("Off")
               else: numberLabel(46,numberSpec(46))
-  rawCenter(x+58,y+29,164,value,18,col,heavy)
-  button(x,y,45,44,"−","mod:-" & $id,false,enabled and (if id == 8: pref.rules.speed>0.25 else: pref.practiceMs>0))
-  button(x+235,y,45,44,"+","mod:" & $id,false,enabled and (if id == 8: pref.rules.speed<4 else: pref.practiceMs<86_400_000))
+  rawCenter(x+60,y+29,182,value,18,col,heavy)
+  pickerButton(x,y,46,46,"−","mod:-" & $id,false,enabled and (if id == 8: pref.rules.speed>0.25 else: pref.practiceMs>0))
+  pickerButton(x+256,y,46,46,"+","mod:" & $id,false,enabled and (if id == 8: pref.rules.speed<4 else: pref.practiceMs<86_400_000))
 
 proc modsPopup() =
   dismissOutside()
-  box(-2000,-1200,5280,3120,rgb(0x02030a,0.62))
   discard hot(272,92,736,536,"keepMods")
-  glass(272,92,736,536,rgb(0x111726,0.965),32,18)
-  label(310,147,"Mods",30,white,heavy)
-  button(849,112,118,43,"Reset","resetMods")
+  pickerPanel(272,92,736,536)
+  label(310,147,"Mods",28,white,heavy)
+  if selected in 0..<songs.len:
+    rawLabel(410,145,current.mainTitle.short(40),16,dim,regular,412)
+  pickerButton(850,113,119,44,"Reset","resetMods")
   let speed = pref.rules.speed
   var headingText = tr("Speed") & "   " & speed.fmt(2) & "×"
   var hintText = speedDescription(speed)
@@ -107,9 +108,10 @@ proc modsPopup() =
       headingText = tr(optionName(item.id)) & "   ·   " & tr(optionValue(item.id))
       hintText = settingHint(item.id)
     let ink = if on: mint else: white
-    glass(x,178,76,76,ink.fade(if on: 0.16 elif over: 0.115 else: 0.048),21,if on: 43 elif over: 22 else: 6)
-    icon(item.asset,x+38,215,item.size+2,ink.fade(if over or on: 1.0 else: 0.88))
-    if on: glass(x+29,244,18,3,mint,1,0)
+    glass(x+5,183,66,66,white.fade(if on: 0.146 elif over: 0.19 else: 0.085),33,
+          if on: 30 else: 14)
+    icon(item.asset,x+38,216,item.size-4,ink)
+    if on: disc(x+61,193,4,mint)
   label(310,297,"Speed",18,white,heavy)
   if selected in 0..<songs.len:
     right(740,297,224,stamp(round(current.durationUs.float/speed).int64),16,dim,regular)
@@ -120,21 +122,21 @@ proc modsPopup() =
     if over:
       headingText = tr("Speed") & "   " & speedMarks[i] & "   ·   " & rate.fmt(2) & "×"
       hintText = speedDescription(rate)
-    let ink = if on: mint elif over: white else: dim
-    if on or over: glass(x,310,76,78,ink.fade(0.10),18,if on: 26 else: 0)
+    let ink = if on: mint elif over: white else: white.fade(0.82)
+    pickerSelection(x,310,76,78,on,over)
     speedIcon(i,x+38,336,39,ink)
     rawCenter(x+2,378,72,rate.fmt(2) & "×",15,ink,if on: heavy else: regular)
   label(310,431,modText("Custom speed","Vitesse personnalisée","Velocidad personalizada"),17,dim)
-  label(686,431,"Practice start",17,dim)
+  label(667,431,"Practice start",17,dim)
   modValue(310,8)
-  modValue(686,46)
-  if numberId >= 0 or (pointerY in 440.0..495.0 and pointerX in 686.0..966.0):
+  modValue(667,46)
+  if numberId >= 0 or (pointerY in 447.0..493.0 and pointerX in 667.0..969.0):
     let id = if numberId == 8: 8 else: 46
     headingText = tr(optionName(id))
     hintText = if id == 46 and connected: modText("Solo play only","Solo uniquement","Solo individual")
                elif id == 46: modText("Type seconds or m:ss. Set to 0 for a full run.","Secondes ou m:ss. 0 pour tout jouer.","Segundos o m:ss. Usa 0 para jugar desde el inicio.")
                else: numberRange(id)
-  box(310,518,656,1,white.fade(0.095))
+  box(310,518,659,1,white.fade(0.095))
   rawLabel(310,557,headingText,17,mint,heavy,460)
   rawLabel(310,585,hintText,15,dim,regular,473)
-  button(807,542,159,51,"Done","dismiss",true)
+  pickerButton(805,540,164,54,"Done","dismiss",true)

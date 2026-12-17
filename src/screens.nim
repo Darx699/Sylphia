@@ -64,7 +64,7 @@ proc nav() =
 
 proc field(x, y, w: float, text, placeholder, cmd: string, active: bool) =
   let over = hot(x, y, w, 46, cmd)
-  glass(x, y, w, 46, navy.fade(0.26), 15, if active: 48 elif over: 21 else: 9)
+  pickerField(x,y,w,active,over)
   var s = text
   if active and int(time*2) mod 2 == 0: s.add "|"
   let indent = if cmd == "search": 46.0 else: 16.0
@@ -94,7 +94,7 @@ proc libraryScreen() =
   let top = 373-h/2
   let left = 76.0
   let w = 447.0
-  glass(left, top, w, h, white.fade(0.068), 30, 15)
+  pickerPanel(left,top,w,h)
   label(left+27, top+51, "Songs", 28, white, heavy)
   label(left+116, top+49, $count, 16, dim)
   iconKey(left+w-86, top+41, "shuffle", "random", "Random song")
@@ -107,7 +107,7 @@ proc libraryScreen() =
     let y = top+140+float(i-scroll)*86
     let on = selected == id
     let over = hot(left+15, y, w-30, 79, "choose:" & $id)
-    if on or over: glass(left+15, y, w-30, 79, white.fade(if on: 0.146 else: 0.073), 18, if on: 8 else: 0)
+    pickerSelection(left+15,y,w-30,79,on,over)
     picture(s.trackCover, left+28, y+12, 55, 55)
     rawLabel(left+101, y+35, s.mainTitle.short(24), 19, white, heavy, 244)
     rawLabel(left+101, y+58, s.artist.short(27), 15, dim, regular, 238)
