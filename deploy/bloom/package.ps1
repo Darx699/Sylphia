@@ -1,0 +1,26 @@
+[CmdletBinding()]
+param([string]$Destination = (Join-Path $PSScriptRoot '..\..\build\bloom'))
+$ErrorActionPreference = 'Stop'
+$Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
+$zip = Join-Path $Destination 'sylphia.zip'
+if (Test-Path -LiteralPath $zip) { throw 'Use a fresh destination.' }
+Push-Location (Join-Path $PSScriptRoot '..\..')
+try {
+    $stage = Join-Path $PWD ('.cache\bloom-' + [guid]::NewGuid().ToString('N'))
+    $cache = Join-Path $stage 'nim'
+    $files = Join-Path $stage 'payload'
+    New-Item -ItemType Directory -Force -Path $Destination,$cache,$files | Out-Null
+    & nim c --compileOnly -d:release --os:linux --cpu:amd64 --cc:clang "--nimcache:$cache" --hints:off "--out:$files\SylphiaLobby" src/lobbyserver.nim
+    if ($LASTEXITCODE) { throw 'Nim compilation failed' }
+    $plan = Get-Content -LiteralPath "$cache\SylphiaLobby.json" -Raw | ConvertFrom-Json
+    $sources = (Get-ChildItem -LiteralPath $cache -Filter '*.c').FullName
+    $headers = $plan.compile[0][1] | Select-String -Pattern '-I"?([^"]*?\\lib)"?\s' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+    if (!$headers -or !(Test-Path -LiteralPath "$headers\nimbase.h")) { throw 'Cannot find Nim headers' }
+    & zig cc -target x86_64-linux-musl -static -w -fno-strict-aliasing -pthread -O2 -s "-I$headers" "-I$PWD\src" @sources -o "$files\SylphiaLobby" -lm -lrt -ldl
+    if ($LASTEXITCODE) { throw 'Linux linking failed' }
+    Copy-Item -LiteralPath "$PSScriptRoot\main.py" -Destination "$files\app.py"
+    Copy-Item -LiteralPath LICENSE.txt,docs\Nim-license.txt,docs\Basil-MIT.txt -Destination $files
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($files,$zip)
+    Write-Output "Ready $zip"
+} finally { Pop-Location }

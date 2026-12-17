@@ -12,7 +12,7 @@ if (!$version) { throw 'Missing version' }
 $flags = @('--nimcache:.cache/itch-library')
 $dir = Join-Path $Destination "Sylphia-Windows-v$version"
 if ($RankedPreview) {
-    $version = '0.7.1'
+    $version = '0.7.2'
     $dir = Join-Path $Destination "Sylphia-Ranked-Windows-v$version"
     $flags = @('-d:rankedPreview','--nimcache:.cache/ranked-library')
 }

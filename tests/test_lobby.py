@@ -124,14 +124,24 @@ def run(binary, root):
         service.wait(timeout=5)
 
     (root / "players.txt").write_text(hashlib.sha256(keys[0].encode("ascii")).hexdigest(), encoding="ascii")
-    for approved, expected in [(listed, accepted["pp"]), (fp2.encode(), 0)]:
+    env["SYLPHIA_ALLOW_EMPTY"] = "1"
+    for approved, expected in [(listed, accepted["pp"]), (fp2.encode(), 0), (b"", None)]:
         (root / "approved.txt").write_bytes(approved)
         (root / "share.txt").write_bytes(b"")
         service = subprocess.Popen([binary], env=env)
         try:
             for _ in range(60):
                 try:
-                    assert post(0, "browse")["profile"]["pp"] == expected
+                    reply = post(0, "browse")
+                    if expected is None:
+                        assert "No ranked maps" in reply["error"]
+                        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                        conn.request("GET", "/healthz")
+                        health = json.loads(conn.getresponse().read())
+                        conn.close()
+                        assert health == {"protocol":"sylphia-16-v2","maps":0,"restricted":True}
+                    else:
+                        assert reply["profile"]["pp"] == expected
                     assert "Not approved" in post(1, "browse")["error"]
                     assert "Not approved" in post(1, "download")["error"]
                     break

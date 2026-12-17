@@ -15,11 +15,11 @@ dest_files=["res://.godot/imported/thinnersquirclemesh.obj-15254d50ecb779e92928e
 
 [params]
 
-generate_tangents=true
-generate_lods=true
+generate_tangents=false
+generate_lods=false
 generate_shadow_mesh=true
 generate_lightmap_uv2=false
 generate_lightmap_uv2_texel_size=0.2
 scale_mesh=Vector3(1, 1, 1)
 offset_mesh=Vector3(0, 0, 0)
-force_disable_mesh_compression=false
+force_disable_mesh_compression=true

@@ -17,7 +17,7 @@ try {
     $env:APPDATA = "$testDir\testdata"
     New-Item -ItemType Directory -Force -Path "$testDir\host\songs","$testDir\guest","$testDir\maps",$env:APPDATA | Out-Null
     foreach($role in @('host','guest')) {
-        Copy-Item -Path "$Preview\Sylphia-Ranked-Windows-v0.7.1\Sylphia.*" -Destination "$testDir\$role"
+        Copy-Item -Path "$Preview\Sylphia-Ranked-Windows-v0.7.2\Sylphia.*" -Destination "$testDir\$role"
     }
     foreach($map in @('First','Second')) {
         Copy-Item -LiteralPath "$PSScriptRoot\..\launch\sfx\new_best.wav" -Destination "$testDir\maps\$map.wav"

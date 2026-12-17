@@ -51,7 +51,8 @@ proc loadMaps(s:Service, root:string, listing:bool) =
     c.audio.setLen(0)
     s.maps[song.fingerprint] = move c
   if not listing:
-    expect s.maps.len in 1..256 and s.maps.len == allowed.len,
+    let minimum = if getEnv("SYLPHIA_ALLOW_EMPTY") == "1": 0 else: 1
+    expect s.maps.len in minimum..256 and s.maps.len == allowed.len,
       "Missing, changed or duplicate approved map. Check --list against approved.txt"
     if fileExists(root/"share.txt"):
       for line in lines(root/"share.txt"):
@@ -186,6 +187,7 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
   expect key.len == 64 and key.allCharsInSet(HexDigits),"Missing player key"
   let id = sha256Hex(key)
   expect not s.restricted or id in s.allowed,"Not approved. Send your player ID to the host."
+  expect s.maps.len > 0,"Server online. No ranked maps approved yet."
   let fp = req{"fp"}.getStr
   let name = req{"name"}.getStr.strip()
   expect name.len in 1..64 and name.find({'\0'..'\31','\127'}) < 0 and name.validateUtf8 == -1,"Invalid display name"
@@ -281,6 +283,10 @@ proc serveLobby(s:Service,port:int,bindAddr:string) {.async.} =
   let server = newAsyncHttpServer(maxBody=lobbyBodyLimit)
   proc handle(req:Request) {.async,gcsafe.} =
     let headers = newHttpHeaders({"Content-Type":"application/json","Cache-Control":"no-store"})
+    if req.reqMethod == HttpGet and req.url.path == "/healthz":
+      await req.respond(Http200,$(%*{"protocol":lobbyVersion,"maps":s.maps.len,
+        "restricted":s.restricted}),headers)
+      return
     if req.reqMethod != HttpPost or req.url.path != lobbyPath:
       await req.respond(Http404,"{}",headers)
       return

@@ -1,4 +1,4 @@
-SYLPHIA   /   RANKED PREVIEW   /   0.7.1   /   WINDOWS x64
+SYLPHIA   /   RANKED PREVIEW   /   0.7.2   /   WINDOWS x64
 
 Extract this preview into its own folder and launch Sylphia.exe.
 It shares your Sylphia library, profiles and local scores. It contains no

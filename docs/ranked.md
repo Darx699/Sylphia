@@ -1,6 +1,6 @@
-# Ranked preview 0.7.1
+# Ranked preview 0.7.2
 
-The public 0.6.3 build keeps ranked rooms and polling disabled. Direct duels are separate. See [the player guide](../launch/RANKED.txt) and [the server guide](../launch/SERVER.txt) for setup.
+The public 0.6.4 build keeps ranked rooms and polling disabled. Direct duels are separate. See [the player guide](../launch/RANKED.txt) and [the server guide](../launch/SERVER.txt) for setup.
 
 ## Build and run
 

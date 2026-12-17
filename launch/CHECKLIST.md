@@ -1,4 +1,4 @@
-# Sylphia 0.6.3 · Windows public preview
+# Sylphia 0.6.4 · Windows public preview
 
 ## Upload
 
@@ -7,12 +7,12 @@ Use the Windows x64 ZIP from `package-itch.ps1`. Its top level contains `Sylphia
 Use the [store page draft](itch-page.md) for [darx699.itch.io/sylphia](https://darx699.itch.io/sylphia). Set the platform to Windows and use the game download type. The ZIP is ready for manual upload. For an authorized Butler upload, use the extracted release folder on the Windows channel.
 
 ```powershell
-butler push .\Sylphia-Windows-v0.6.3 darx699/sylphia:windows --userversion 0.6.3
+butler push .\Sylphia-Windows-v0.6.4 darx699/sylphia:windows --userversion 0.6.4
 ```
 
 [itch.io's upload guide](https://itch.io/docs/butler/pushing.html) describes channel updates. The [.itch.toml manifest](https://itch.io/docs/itch/integrating/manifest.html) selects the game executable.
 
-Keep the channel name `windows` and set `--userversion` to the three-part release version. Direct ZIP installations query this channel for the optional update notice. A manual upload alone does not populate that version field. After publishing, check the [latest version response](https://api.itch.io/wharf/latest?target=darx699/sylphia&channel_name=windows). The [0.6.3 release notes](0.6.3.md) are ready for the devlog.
+Keep the channel name `windows` and set `--userversion` to the three-part release version. Direct ZIP installations query this channel for the optional update notice. A manual upload alone does not populate that version field. After publishing, check the [latest version response](https://api.itch.io/wharf/latest?target=darx699/sylphia&channel_name=windows). The [0.6.4 release notes](0.6.4.md) are ready for the devlog.
 
 ## Before publishing
 
