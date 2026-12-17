@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -57,9 +59,9 @@ def run(binary, root):
         finally:
             conn.close()
 
-    def post(key, op="browse", **fields):
+    def post(key, op="browse", tail=b"", **fields):
         data = dict(key=key, v="sylphia-16-v2", op=op, name="untrusted", **fields)
-        return json.loads(request("/v2", data=json.dumps(data)+"\n")[2])
+        return json.loads(request("/v2", data=json.dumps(data).encode()+b"\n"+tail)[2])
 
     def login(key):
         nonlocal challenge
@@ -83,7 +85,7 @@ def run(binary, root):
         assert "error" in post(key, "discordLogin", pin=pin, proof="0"*64)
         reply = post(key, "discordLogin", pin=pin, proof=proof)
         assert "error" in post(key, "discordLogin", pin=pin, proof=proof)
-        assert reply["name"] == "verified" and "fake-token" not in str(reply)
+        assert reply["name"] == ("Test Player" if phase >= 4 else "verified") and "fake-token" not in str(reply)
         return reply
 
     with bloom.adapter() as adapter:
@@ -91,7 +93,19 @@ def run(binary, root):
                    SYLPHIA_ALLOW_EMPTY="1", SYLPHIA_BIND="127.0.0.1",
                    SYLPHIA_DISCORD_PORT=str(adapter.server_address[1]),
                    SYLPHIA_DISCORD_SECRET=adapter.secret)
-        for phase in range(3):
+        for phase in range(6 if len(sys.argv) > 2 else 5):
+            if phase == 3:
+                # Exercise a signed-in player who has never been on the allowlist.
+                uid = "323456789012345678"
+                env["SYLPHIA_SIGNIN_ONLY"] = "1"
+                fp = digest("test-legacy")
+                notes = b"".join(struct.pack("<ddq",1,1,t) for t in (100000,200000,300000))
+                header = dict(fp=fp,title="Fixture",notes=3,duration=300000,
+                              digest=hashlib.sha256(notes).hexdigest())
+                (root/"legacy074.dat").write_bytes(json.dumps(header).encode()+b"\n"+notes)
+                avatar = base64.b64encode(bytes([171])*8192)
+            if phase == 5:
+                shutil.copyfile(sys.argv[2], root/"legacy074.dat")
             service = subprocess.Popen([binary], env=env)
             try:
                 for _ in range(60):
@@ -118,17 +132,65 @@ def run(binary, root):
                     uid = "223456789012345678"
                     assert not login(device)["canLink"]
                     uid = "123456789012345678"
-                else:
+                elif phase < 3:
                     user = login(other)
                     assert user["linked"] and user["id"] == digest(device)
                     assert user["approved"] == (phase == 1)
                     error = post(other, session=user["session"])["error"]
                     assert ("No ranked maps" if phase == 1 else "Not approved") in error
                     players.write_text("")
+                else:
+                    assert "Sign in" in post(device)["error"]
+                    assert "Sign in" in post(other, "create", fp=fp)["error"]
+                    player = login(other)
+                    assert player["approved"] and not player["canLink"]
+                    token = player["session"]
+                    def send(op, **fields):
+                        return post(other, op, session=token, **fields)
+                    if phase == 5:
+                        files = (Path(__file__).resolve().parents[1]/"src/legacy_hashes.txt").read_text().splitlines()
+                        expected = {row.split()[0] for row in files}
+                        maps = send("browse")["maps"]
+                        assert {item["fp"] for item in maps} == expected
+                        assert not any(item["download"] for item in maps)
+                        assert "maps" not in send("rooms")
+                        assert send("solo",fp=maps[-1]["fp"])["ticket"]
+                        print("PASS authenticated legacy catalogue",len(maps),"revisions")
+                        continue
+                    assert send("browse")["maps"] == [dict(fp=fp,title="Fixture",download=False)]
+                    if phase == 4:
+                        assert player["name"] == "Test Player" and player["avatar"] == avatar.decode()
+                        assert send("browse")["profile"]["pp"] > 0
+                        assert send("setAvatar")["avatar"] == ""
+                        continue
+                    assert "error" in send("setAvatar",tail=b"garbage")
+                    assert send("setAvatar",tail=avatar)["avatar"] == avatar.decode()
+                    assert "error" in send("download",fp=fp)
+                    assert "error" in send("solo",fp=digest("forged"))
+                    run_info = send("solo",fp=fp)
+                    assert run_info["live"] and run_info["private"] and not send("rooms")["rooms"]
+                    assert run_info["players"][0]["avatar"] == avatar.decode()
+                    time.sleep(run_info["leftMs"]/1000+0.32)
+                    trace = b"".join(struct.pack("<iii",5000000+t,1000000,1000000)
+                                     for t in range(0,300001,50000))
+                    result = send("submit",fp=fp,code=run_info["code"],revision=1,
+                                  ticket=run_info["ticket"],tail=trace)
+                    assert result["done"] and result["pp"] > 0 and result["score"] == 150
+                    assert send("leave",code=run_info["code"])["left"]
+                    assert "error" in send("setName",display=" "*5)
+                    assert send("setName",display="Test Player")["name"] == "Test Player"
+                    assert send("browse",fp=fp)["board"][0]["name"] == "Test Player"
+                    assert send("rooms")["leaders"][0]["name"] == "Test Player"
+                    room = send("create",fp=fp)
+                    assert room["players"][0]["name"] == "Test Player"
+                    assert send("leave",code=room["code"])["left"]
+                    assert send("rooms")["rooms"][0]["size"] == 0
+                    assert send("join",code=room["code"],fp=fp)["owner"]
+                    print("PASS sign-in required, open access, profiles, ranked solo, empty rooms")
             finally:
                 service.terminate()
                 service.wait(timeout=5)
-    assert json.loads((root / "discord-links.json").read_text()) == {digest("discord:"+uid):digest(device)}
+    assert json.loads((root / "discord-links.json").read_text()) == {digest("discord:123456789012345678"):digest(device)}
     print("PASS browser proof, PKCE, one-use code, device binding, link, sign-out, restart and revocation")
 
 

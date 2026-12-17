@@ -11,31 +11,67 @@ var
   rankLast: int64
   rankPrepared, rankVerified, rankConfirm, rankPrivate: bool
   rankSession, rankAccountId, rankUsername, rankProof, rankPin:string
-  rankCanLink, rankLinked, rankApproved:bool
+  rankIndices:Table[string,int]
+  rankSoloMode, rankAfterLogin, rankCustom, rankOnlineCatalog, rankChoosing:bool
+  rankNameEntry, rankSearch:string
+  rankRoomRefresh:float
+  rankApprovedFiles:HashSet[string]
+  rankLocalFiles:Table[string,int]
+  rankVisible:seq[int]
+
+const legacyHashList = staticRead("legacy_hashes.txt")
+let bundledRanked = block:
+  var ids:Table[string,string]
+  for line in legacyHashList.splitLines:
+    if line.len > 65: ids[line[0..<64]] = line[65..^1]
+  ids
+
+proc fromDiscover(fp:string):bool =
+  rankUrl == officialLobby and fp in bundledRanked and bundledRanked[fp] != "-"
+
+proc isApproved(fp:string):bool =
+  if rankOnlineCatalog: fp in rankApprovedFiles
+  else: fp in bundledRanked
+
+proc rankFilter() =
+  rankLocalFiles.clear()
+  for i,song in songs: rankLocalFiles[song.fingerprint] = i
+  rankVisible.setLen(0)
+  let term = rankSearch.toLowerAscii.strip()
+  for installed in [true,false]:
+    for i in 0..<rankCatalogue.len:
+      let row = rankCatalogue[i]
+      if (row{"fp"}.getStr in rankLocalFiles) != installed: continue
+      if term.len == 0 or term in row{"title"}.getStr.toLowerAscii: rankVisible.add i
+  roomOffset = 0
 
 proc clearDiscord() =
+  setAvatar("")
+  rankOnlineCatalog = false
+  rankApprovedFiles.clear()
+  rankNameEntry = ""
+  rankChoosing = false
+  rankSoloMode = false
   rankSession = ""
   rankAccountId = ""
   rankUsername = ""
   rankProof = ""
   rankPin = ""
-  rankCanLink = false
-  rankLinked = false
-  rankApproved = false
   if edit == discordCodeField: edit = inactive
 
 proc serverAddress():string =
   rankAddress.strip().strip(leading=false,chars={'/'})
 
 proc rankLocal(fp:string):int =
+  let index = rankLocalFiles.getOrDefault(fp,-1)
+  if index in 0..<songs.len and songs[index].fingerprint == fp: return index
   for i,s in songs:
     if fp == s.fingerprint: return i
   return -1
 
 proc mapIndex(fp:string):int =
-  for i in 0..<rankCatalogue.len:
-    if rankCatalogue[i]{"fp"}.getStr == fp: return i
-  return -1
+  if rankCatalogue.len == 0: return -1
+  return rankIndices.getOrDefault(fp,-1)
 
 proc rankAllReady():bool =
   let players = rankData{"players"}
@@ -58,11 +94,11 @@ proc rankSend(op:string,code="",next="") =
   if rankOp notin ["","poll"]: return
   if op in ["submit","poll","return"] and rankCode == "": return
   loadRankKey()
-  let name = pref.name.replace("[","(").replace("{","(").runeSubStr(0,16)
+  let name = (if pref.name.len > 0: pref.name else: "Player").replace("[","(").replace("{","(").runeSubStr(0,16)
   let header = %*{"v":lobbyVersion,"key":rankKey,"name":name,"op":op,
     "fp":(if op == "join" and next == "invite": "" else: rankFp),
     "next":next,"private":rankPrivate,"revision":rankData{"revision"}.getInt,
-    "code":(if code.len > 0: code else: rankCode),
+    "code":(if code.len > 0 and op != "setAvatar": code else: rankCode),
     "ticket":(if op == "submit": rankData{"ticket"}.getStr else: "")}
   if rankSession != "" or op.startsWith("discord"):
     if rankUrl != officialLobby or "--verify" in args: return
@@ -71,7 +107,9 @@ proc rankSend(op:string,code="",next="") =
       header["pin"] = %rankPin.strip()
     else:
       header["session"] = %rankSession
+  if op == "setName": header["display"] = %rankNameEntry.strip()
   var body = $header & "\n"
+  if op == "setAvatar": body.add code
   if op == "submit":
     body.add rankTrace
     rankMessage = "Verifying run…"
@@ -79,8 +117,18 @@ proc rankSend(op:string,code="",next="") =
   rankOp = op
   sendLobby(rankUrl,move body,if op == "download": rankFp else: "",userDir)
 
-proc openRank() =
+proc uploadAvatar(encoded:string) =
+  if rankSession != "" and rankUrl == officialLobby and rankOp == "":
+    rankSend("setAvatar",encoded)
+
+proc openRank(manage=false) =
   if connected or scanning: return
+  rankSoloMode = false
+  rankAfterLogin = false
+  rankChoosing = false
+  rankCustom = false
+  rankSearch = ""
+  rankNameEntry = if rankUsername.len > 0: rankUsername.runeSubStr(0,16) else: ""
   if rankAddress == "":
     rankAddress = if "--verify" in args: localLobby else: officialLobby
     let file = userDir/"ranked_url.txt"
@@ -101,9 +149,26 @@ proc openRank() =
   rankTab = 0
   rankFp = if selected in 0..<songs.len: current.fingerprint else: ""
   changePage(rankPage)
+  if rankSession != "" and not manage: rankSend("browse")
+
+proc startRankedSolo() =
+  if not pref.online or selected notin 0..<songs.len or not isApproved(current.fingerprint): return
+  if abs(pref.offset) > 250:
+    report("Ranked requires an audio offset between -250 and +250 ms.")
+    return
+  rankSoloMode = true
+  rankPrepared = false
+  rankAfterLogin = false
+  rankFp = current.fingerprint
+  rankData = newJObject()
+  rankCode = ""
+  rankMessage = ""
+  request(current,rankLoad)
 
 proc rankBack() =
   if rankOp == "submit": return
+  rankChoosing = false
+  rankTab = 0
   cancelLobby()
   if rankOp == "discordLogout": clearDiscord()
   rankOp = ""
@@ -112,6 +177,13 @@ proc rankBack() =
   rankConfirm = false
   rankTrace = ""
   rankMessage = ""
+  if rankSoloMode:
+    if rankCode != "": rankSend("leave")
+    rankCode = ""
+    rankSoloMode = false
+    rankData = newJObject()
+    changePage(libraryPage)
+    return
   if rankCode != "":
     rankSend("leave")
     rankCode = ""
@@ -129,6 +201,11 @@ proc leaveRanked() =
 
 proc returnToRoom() =
   if not isRanked or page != results or rankOp notin ["","poll"]: return
+  if rankSoloMode:
+    isRanked = false
+    changePage(rankPage)
+    startRankedSolo()
+    return
   if rankCode == "":
     isRanked = false
     changePage(rankPage)
@@ -146,7 +223,23 @@ proc rankAction(cmd:string,i:int) =
   if page != rankPage or rankOp notin ["","poll"]: return
   rankMessage = ""
   case cmd
+  of "rankCustom":
+    rankCustom = not rankCustom
+  of "rankName": edit = onlineNameField
+  of "rankSaveName":
+    if rankSession != "" and rankNameEntry.strip != "": rankSend("setName")
+  of "rankAvatar":
+    if rankSession != "": chooseAvatar()
+  of "rankRemoveAvatar":
+    if rankSession != "": uploadAvatar("")
+  of "rankFind": edit = onlineSearchField
+  of "rankClearFind":
+    rankSearch = ""
+    rankFilter()
+  of "rankBrowse":
+    rankSend("browse")
   of "rankRefresh","rankPlayerId","rankDiscord":
+    if cmd == "rankDiscord": rankAddress = officialLobby
     let url = serverAddress()
     if rankProof != "" or (rankSession != "" and url != officialLobby): return
     if not validLobbyUrl(url) or ("--verify" in args and url != localLobby):
@@ -171,7 +264,9 @@ proc rankAction(cmd:string,i:int) =
   of "rankAddress":
     if rankSession == "" and rankProof == "": edit = rankedServerField
   of "rankPair": edit = discordCodeField
-  of "rankCancel": clearDiscord()
+  of "rankCancel":
+    rankAfterLogin = false
+    clearDiscord()
   of "rankRedeem":
     if rankProof == "" or rankUrl != officialLobby: return
     if rankPin.len != 12 or not rankPin.allCharsInSet(HexDigits):
@@ -179,14 +274,17 @@ proc rankAction(cmd:string,i:int) =
     else:
       edit = inactive
       rankSend("discordLogin")
-  of "rankLink":
-    if rankCanLink and rankSession != "": rankSend("discordLink")
   of "rankSignOut":
     if rankSession != "": rankSend("discordLogout")
   of "rankAccount":
     if rankCode == "":
+      rankNameEntry = if rankUsername.len > 0: rankUsername.runeSubStr(0,16) else: ""
       rankData = newJObject()
-      rankCatalogue = newJArray()
+  of "rankChoose":
+    rankChoosing = not rankChoosing
+    rankTab = if rankChoosing: 1 else: 0
+    rankSearch = ""
+    rankFilter()
   of "rankCode": edit = roomCodeField
   of "rankInvite":
     let code = rankInvite.strip().toLowerAscii()
@@ -198,6 +296,7 @@ proc rankAction(cmd:string,i:int) =
   of "rankPrivate": rankPrivate = not rankPrivate
   of "rankTab":
     rankTab = clamp(i,0,2)
+    if rankTab == 1: rankFilter()
     roomOffset = 0
   of "rankCreate":
     if rankLocal(rankFp) >= 0 and mapIndex(rankFp) >= 0: rankSend("create")
@@ -212,14 +311,19 @@ proc rankAction(cmd:string,i:int) =
     if index notin 0..<rankCatalogue.len: return
     let fp = rankCatalogue[index]{"fp"}.getStr
     if rankCode != "":
-      if rankData{"owner"}.getBool and not rankData{"live"}.getBool: rankSend("select",next=fp)
+      if rankData{"owner"}.getBool and not rankData{"live"}.getBool:
+        rankChoosing = false
+        rankTab = 0
+        rankSend("select",next=fp)
     else:
       rankFp = fp
-      rankSend("browse")
+      rankSend("rooms")
   of "rankDownload":
     let index = mapIndex(rankFp)
     if index >= 0 and rankCatalogue[index]{"download"}.getBool and rankLocal(rankFp) < 0:
       rankSend("download")
+    elif index >= 0 and fromDiscover(rankFp) and not scanning and not catalogBusy():
+      installRanked(userDir,bundledRanked[rankFp],rankFp,rankCatalogue[index]{"title"}.getStr)
   of "rankRooms": roomOffset = max(0,roomOffset+i)
   of "rankReady":
     if rankData{"ready"}.getBool:
@@ -240,7 +344,7 @@ template requireRank(ok:bool) =
 
 proc readCatalogue(response:JsonNode) =
   requireRank response["rooms"].kind == JArray and response["rooms"].len <= 32
-  requireRank response["maps"].kind == JArray and response["maps"].len in 1..256
+  requireRank response["maps"].kind == JArray and response["maps"].len <= 8192
   requireRank response["leaders"].kind == JArray and response["leaders"].len <= 8
   var hashes = initHashSet[string]()
   for m in response["maps"]:
@@ -251,7 +355,22 @@ proc readCatalogue(response:JsonNode) =
     let code = room{"code"}.getStr
     requireRank code.len == 6 and code.allCharsInSet(HexDigits) and room{"fp"}.getStr in hashes
   rankCatalogue = response["maps"]
+  rankIndices.clear()
+  for i in 0..<rankCatalogue.len: rankIndices[rankCatalogue[i]["fp"].getStr] = i
+  rankRoomRefresh = time+6
+  if rankUrl == officialLobby:
+    rankOnlineCatalog = true
+    rankApprovedFiles = hashes
+  rankFilter()
   rankData = response
+  if rankCatalogue.len == 0:
+    rankFp = ""
+    return
+  if rankAfterLogin:
+    rankAfterLogin = false
+    if selected in 0..<songs.len and current.fingerprint in hashes:
+      startRankedSolo()
+      return
   let existing = response{"membership","code"}.getStr
   if existing.len == 6 and existing.allCharsInSet(HexDigits):
     rankSend("join",existing,"invite")
@@ -263,13 +382,16 @@ proc readCatalogue(response:JsonNode) =
       if s.fingerprint in hashes:
         rankFp = s.fingerprint
         break
-    rankSend("browse")
+    rankSend("rooms")
 
 proc acceptRoom(response:JsonNode,op:string):bool =
   let code = response{"code"}.getStr
   let fp = response{"fp"}.getStr
   requireRank code.len == 6 and code.allCharsInSet(HexDigits) and rankCode in ["",code]
-  requireRank mapIndex(fp) >= 0 and response["players"].kind == JArray and response["players"].len in 1..8
+  if rankSoloMode:
+    requireRank fp == rankFp and isApproved(fp) and response{"private"}.getBool
+  else: requireRank mapIndex(fp) >= 0
+  requireRank response["players"].kind == JArray and response["players"].len in 1..8
   requireRank response{"revision"}.getInt > 0
   if isRanked and response{"revision"}.getInt != rankData{"revision"}.getInt:
     # Keep the original result visible if the room has moved on.
@@ -277,11 +399,14 @@ proc acceptRoom(response:JsonNode,op:string):bool =
     rankConfirm = false
     if not rankVerified: rankMessage = "Round expired"
     return
-  if fp != rankFp or response{"revision"}.getInt != rankData{"revision"}.getInt:
+  if fp != rankFp or (op != "solo" and response{"revision"}.getInt != rankData{"revision"}.getInt):
     rankPrepared = false
     rankFp = fp
   rankCode = code
   rankData = response
+  if rankChoosing and (not response{"owner"}.getBool or response{"live"}.getBool):
+    rankChoosing = false
+    rankTab = 0
   if op != "poll" or rankMessage == "Server unavailable": rankMessage = ""
   if op == "submit" or rankConfirm:
     rankConfirm = false
@@ -319,12 +444,21 @@ proc acceptRoom(response:JsonNode,op:string):bool =
     rankPoll = time+0.35
 
 proc tickOnline():bool =
-  if page notin {rankPage,playing,results} or (page != rankPage and not isRanked): return
+  if page notin {rankPage,playing,results} or (page != rankPage and not isRanked):
+    if rankOp == "leave":
+      var ignored:string
+      var song:Song
+      if takeLobby(ignored,song): rankOp = ""
+    return
   var raw:string
   var installed:Song
   if rankOp == "":
     if rankCode != "" and time >= rankPoll and loading == idleLoad:
       rankSend("poll")
+    elif page == rankPage and rankData.hasKey("rooms") and rankTab == 0 and
+        time > rankRoomRefresh and rankSession != "" and edit == inactive:
+      rankRoomRefresh = time+6
+      rankSend("rooms")
     return
   if not takeLobby(raw,installed): return
   let op = rankOp
@@ -358,7 +492,7 @@ proc tickOnline():bool =
         return
       rankPoll = time+2
       return
-    if op in ["discordLogin","discordLink"]:
+    if op == "discordLogin":
       let token = response{"session"}.getStr
       let id = response{"id"}.getStr
       let username = response{"name"}.getStr
@@ -368,10 +502,25 @@ proc tickOnline():bool =
       rankSession = token
       rankAccountId = id
       rankUsername = username
-      rankCanLink = response{"canLink"}.getBool
-      rankLinked = response{"linked"}.getBool
-      rankApproved = response{"approved"}.getBool
+      rankNameEntry = username.runeSubStr(0,16)
+      setAvatar(response{"avatar"}.getStr)
       rankMessage = ""
+      rankSend("browse")
+      return
+    if op in ["setAvatar","setName"]:
+      requireRank rankSession.len > 0 and response{"name"}.getStr.len in 1..64
+      rankUsername = response["name"].getStr
+      rankNameEntry = if rankUsername.len > 0: rankUsername.runeSubStr(0,16) else: ""
+      setAvatar(response{"avatar"}.getStr)
+      report("Online profile saved")
+      return
+    if op == "rooms":
+      requireRank response{"rooms"} != nil and response["rooms"].kind == JArray and response["rooms"].len <= 32
+      requireRank response["leaders"].kind == JArray and response["leaders"].len <= 8
+      for room in response["rooms"]:
+        requireRank room{"fp"}.getStr.len == 64 and room{"code"}.getStr.len == 6
+      rankData = response
+      rankData["maps"] = rankCatalogue
       return
     if op == "download":
       requireRank installed.fingerprint == rankFp and installed.path != ""

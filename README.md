@@ -39,7 +39,9 @@ The native Redot camera and MultiMesh render the 3D notes. See [settings](docs/s
 
 Each hit starts at 50 points. Every ten consecutive hits adds a multiplier level, up to 16× at hit 150. A miss resets the multiplier. The first six stars arrive at 15%, 30%, 45%, 60%, 75% and 90% of the chart. The seventh requires a perfect finish. [Scoring details](docs/rhythm.md)
 
-**Duel** connects two players directly. One hosts and one enters the host's IPv4 address. Use a trusted LAN or private VPN. Both players need matching chart files, music and rules. Select Ready on both computers. The default TCP port is 38471. [Connection details and limitations](docs/peer.md)
+In **Online preview 0.7.4**, open your profile at the top right and sign in with Discord to play ranked. Choose **Play ranked** on a badged Library song for a solo run. Open **Online** to join a room by code, take over an empty room or create a room from the searchable ranked map list. [Player guide](launch/RANKED.txt) · [Verification and PP](docs/ranked.md)
+
+**Direct duel** connects two players directly. One hosts and one enters the host's IPv4 address. Use a trusted LAN or private VPN. Both players need matching chart files, music and rules. Select Ready on both computers. The default TCP port is 38471. [Connection details and limitations](docs/peer.md)
 
 ## Library and saves
 

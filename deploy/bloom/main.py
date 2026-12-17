@@ -91,7 +91,7 @@ def main():
             raise SystemExit("Invalid configuration file " + name)
     binary.chmod(0o700)
     env = dict(SYLPHIA_DATA=str(root), SYLPHIA_BIND="0.0.0.0",
-               SYLPHIA_ALLOW_EMPTY="1", SERVER_PORT=str(port))
+               SYLPHIA_ALLOW_EMPTY="1", SYLPHIA_SIGNIN_ONLY="1", SERVER_PORT=str(port))
     with adapter() as server:
         env.update(SYLPHIA_DISCORD_PORT=str(server.server_address[1]),
                    SYLPHIA_DISCORD_SECRET=server.secret)

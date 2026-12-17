@@ -11,7 +11,7 @@ type
   LoadMode = enum idleLoad, soloLoad, queueLoad, tapeLoad, duelLoad, previewLoad, rankLoad
   Page = enum libraryPage, duelPage, tapesPage, configPage, catalogPage, playing, paused, results, importPage, rankPage
   Field = enum inactive, searchField, ipField, nameField, tintField, settingField, catalogField,
-    rankedServerField, roomCodeField, discordCodeField
+    rankedServerField, roomCodeField, discordCodeField, onlineNameField, onlineSearchField
 
   Flash = tuple[x,y,born:float, hit:bool]
   Summary = object
@@ -295,6 +295,7 @@ proc request(s: Song, mode: LoadMode) =
   loading = mode
 
 include radio
+include avatars
 include online
 proc prepareNoteAngles()
 proc launch(watch = false, duel = false) =
@@ -379,7 +380,10 @@ proc takePrepared() =
         describeTrack(radioSong,chart.recordingName)
         if radioPaused: hold(true)
     of rankLoad:
-      if page == rankPage and rankCode != "" and chart.song.fingerprint == rankFp:
+      if page == rankPage and rankSoloMode and rankCode == "" and chart.song.fingerprint == rankFp:
+        rankPrepared = true
+        rankSend("solo")
+      elif page == rankPage and rankCode != "" and chart.song.fingerprint == rankFp:
         rankPrepared = true
         rankSend("ready")
       else: report("Chart changed. Refresh your library.")

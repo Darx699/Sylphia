@@ -32,6 +32,9 @@ func ogg():string =
   "OggS" & repeat('\0',22) & "\x02\x07" & char(comment.len) & "\x01vorbis" & comment
 
 suite "Radio metadata":
+  test "plain text chart IDs preserve the displayed song title":
+    let song = Song(id:"Preview - First",title:"Preview - First",path:"First.txt")
+    check song.trackCredits() == ("Preview","First")
   test "SSPM defaults never replace the map artist and title after a skip":
     for templateName in ["Artist Name - Song Name","Artist Name / Song Name","ARTIST NAME – song NAME"]:
       let chart = parseSspm(chartBytes("Composer - Real Track",templateName))

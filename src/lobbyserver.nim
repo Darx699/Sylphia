@@ -1,20 +1,21 @@
 ## Sylphia ranked preview. Run behind a TLS reverse proxy for internet play.
 import std/[algorithm, asynchttpserver, asyncdispatch, json, monotimes, os, strutils, tables, times, sets]
-from std/unicode import validateUtf8, runeSubStr
+from std/unicode import validateUtf8, runeSubStr, runeLen
+import ./legacyranked
 import ./[charts, rhythm, ranked, lobbywire, digest, standings, mapshare, discordauth]
 
 type
   Player = ref object
-    id, name, ticket: string
+    id, name, ticket, avatar: string
     seen: int64
     ready, finished, returned: bool
     pp, score, gain: int
   Room = ref object
     code, fp: string
     members, departed: seq[Player]
-    start, expires: int64
+    start, expires, vacantUntil: int64
     revision:int
-    privateRoom:bool
+    privateRoom, solo:bool
   Service = ref object
     auth:DiscordAuth
     maps: OrderedTable[string,Chart]
@@ -22,8 +23,11 @@ type
     boards:Table[string,JsonNode]
     ladder:Ladder
     shared, allowed:HashSet[string]
-    restricted:bool
-    folder: string
+    restricted, signinOnly:bool
+    folder, root: string
+    edits:Table[string,int64]
+    profileNames:Table[string,string]
+    catalogue:JsonNode
     recent: Table[string,tuple[since:int64,count:int]]
 
 proc nowMs():int64 = getMonoTime().ticks div 1_000_000
@@ -53,7 +57,7 @@ proc loadMaps(s:Service, root:string, listing:bool) =
     s.maps[song.fingerprint] = move c
   if not listing:
     let minimum = if getEnv("SYLPHIA_ALLOW_EMPTY") == "1": 0 else: 1
-    expect s.maps.len in minimum..256 and s.maps.len == allowed.len,
+    expect s.maps.len <= 256 and s.maps.len == allowed.len,
       "Missing, changed or duplicate approved map. Check --list against approved.txt"
     if fileExists(root/"share.txt"):
       for line in lines(root/"share.txt"):
@@ -61,6 +65,38 @@ proc loadMaps(s:Service, root:string, listing:bool) =
         if fp.len == 0: continue
         expect fp in s.maps,"Only approved maps may be listed in share.txt"
         s.shared.incl fp
+    for chart in legacyEntries(root):
+      if chart.song.fingerprint notin s.maps:
+        s.maps[chart.song.fingerprint] = chart
+    expect s.maps.len in minimum..8192,"Missing or oversized map catalogue"
+    s.catalogue = newJArray()
+    for hash,c in s.maps:
+      s.catalogue.add %*{"fp":hash,"title":c.song.title.runeSubStr(0,80),"download":hash in s.shared}
+
+proc profilePath(s:Service,id:string):string = s.root/"profiles"/(id & ".json")
+
+proc account(s:Service,id:string):JsonNode =
+  let path = s.profilePath(id)
+  if fileExists(path): return parseFile(path)
+  return newJObject()
+
+proc saveAccount(s:Service,id,op,value:string,now:int64):JsonNode =
+  expect id notin s.edits or now-s.edits[id] >= 1000,"Wait a second before saving again."
+  result = s.account(id)
+  if op == "setName":
+    let display = value.strip()
+    expect display.len in 1..64 and display.validateUtf8 == -1 and display.runeLen <= 16 and
+      display.find({'\0'..'\31','\127','[','{'}) < 0,"Enter a display name of 1 to 16 characters."
+    result["name"] = %display
+  else:
+    expect value.len == 0 or (value.len == 10924 and value[^1] == '=' and
+      value[0..^2].allCharsInSet(Letters+Digits+{'+','/'})),"Invalid avatar"
+    result["avatar"] = %value
+  let path = s.profilePath(id)
+  writeFile(path & ".tmp",$result)
+  moveFile(path & ".tmp",path)
+  s.edits[id] = now
+  if op == "setName": s.profileNames[id] = result["name"].getStr
 
 proc loadPlayers(s:Service,root:string) =
   let path = root/"players.txt"
@@ -81,10 +117,13 @@ proc loadBests(s:Service) =
     var seen = initHashSet[string]()
     for row in rows:
       let id = row{"id"}.getStr
-      expect id.len == 64 and id notin seen and row{"pp"}.getInt(-1) in 0..100_000 and
+      expect id.len == 64 and id.allCharsInSet(HexDigits) and id notin seen and row{"pp"}.getInt(-1) in 0..100_000 and
         row{"score"}.getInt(-1) >= 0 and row{"trace"}.getStr.len == 64 and
         row{"name"}.getStr.len in 1..64, "Invalid leaderboard row"
       seen.incl id
+      if id notin s.profileNames:
+        let display = s.account(id){"name"}.getStr
+        if display != "": s.profileNames[id] = display
     s.boards[fp] = rows
   s.ladder.rebuild(s.boards)
 
@@ -93,7 +132,7 @@ proc board(s:Service,fp:string):JsonNode =
   let rows = s.boards[fp]
   for i in 0..<min(rows.len,5):
     let r = rows[i]
-    result.add %*{"name":r["name"],"pp":r["pp"],"score":r["score"]}
+    result.add %*{"name":s.profileNames.getOrDefault(r["id"].getStr,r["name"].getStr),"pp":r["pp"],"score":r["score"]}
 
 proc credit(s:Service,fp,trace:string,p:Player,game:Session) =
   let digest = sha256Hex(trace)
@@ -158,7 +197,12 @@ proc prune(s:Service,now:int64) =
     for i in countdown(r.members.high,0):
       let p = r.members[i]
       if now-p.seen > 90_000: r.depart(i)
-    if r.members.len == 0: remove.add code
+    if r.members.len == 0:
+      if r.privateRoom or r.solo: remove.add code
+      elif r.vacantUntil == 0:
+        r.resetRound()
+        r.vacantUntil = now+120_000
+      elif now >= r.vacantUntil: remove.add code
     elif r.start != 0 and now > r.expires: r.resetRound()
     else: r.reopen()
   for code in remove: s.rooms.del(code)
@@ -166,7 +210,7 @@ proc prune(s:Service,now:int64) =
 proc view(s:Service,r:Room,me:Player,now:int64):JsonNode =
   var team = newJArray()
   for p in r.members & r.departed:
-    team.add %*{"name":p.name,"ready":p.ready,"done":p.finished,"pp":p.pp,"score":p.score,
+    team.add %*{"name":p.name,"avatar":p.avatar,"ready":p.ready,"done":p.finished,"pp":p.pp,"score":p.score,
       "returned":p.returned,"self":p==me,"departed":p in r.departed}
   result = %*{"code":r.code,"fp":r.fp,"players":team,"owner":r.members[0]==me,
     "ready":me.ready,"live":r.start!=0,"leftMs":r.start-now,"ticket":me.ticket,
@@ -183,22 +227,25 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
   let req = parseJson(header)
   expect req{"v"}.getStr == lobbyVersion,"Update Sylphia to join"
   let op = req{"op"}.getStr
-  expect op == "submit" or body.len == cut+1,"Unexpected request data"
+  expect op in ["submit","setAvatar"] or body.len == cut+1,"Unexpected request data"
   let key = req{"key"}.getStr
   expect key.len == 64 and key.allCharsInSet(HexDigits),"Missing player key"
   let device = sha256Hex(key)
   var id = device
   var name = req{"name"}.getStr.strip()
+  var avatar = ""
+  var signedIn = false
   if op in ["discordLogin","discordLink","discordLogout"] or req.hasKey("session"):
     var token = req{"session"}.getStr
     if op == "discordLogin":
       token = s.auth.redeem(req{"proof"}.getStr,req{"pin"}.getStr,device,now)
     let user = s.auth.resolve(token,device,now)
+    signedIn = true
     if op == "discordLogout":
       s.auth.signOut(token)
       return %*{"signedOut":true}
     if op in ["discordLogin","discordLink"]:
-      var canLink = s.restricted and device in s.allowed and user.account notin s.allowed and
+      var canLink = not s.signinOnly and s.restricted and device in s.allowed and user.account notin s.allowed and
         s.auth.unlinked(user)
       if canLink:
         for rows in s.boards.values:
@@ -209,12 +256,26 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
         s.auth.link(user)
         canLink = false
       id = s.auth.playerId(user)
-      return %*{"session":token,"id":id,"name":user.name,"canLink":canLink,
-        "approved":not s.restricted or id in s.allowed,"linked":id != user.account}
+      let profile = s.account(id)
+      return %*{"session":token,"id":id,"name":profile{"name"}.getStr(user.name),
+        "avatar":profile{"avatar"}.getStr,"canLink":canLink,
+        "approved":s.signinOnly or not s.restricted or id in s.allowed,"linked":id != user.account}
     id = s.auth.playerId(user)
-    name = user.name
-  expect not s.restricted or id in s.allowed,"Not approved. Send your player ID to the host."
-  expect s.maps.len > 0,"Server online. No ranked maps approved yet."
+    name = s.profileNames.getOrDefault(id,user.name)
+    if op in ["create","solo","join"]:
+      let profile = s.account(id)
+      name = profile{"name"}.getStr(user.name)
+      avatar = profile{"avatar"}.getStr
+  if s.signinOnly:
+    expect signedIn,"Sign in with Discord to play online."
+  else:
+    expect not s.restricted or id in s.allowed,"Not approved. Send your player ID to the host."
+  if op in ["setName","setAvatar"]:
+    expect signedIn,"Sign in first."
+    let value = if op == "setName": req{"display"}.getStr else: body[cut+1..^1]
+    let profile = s.saveAccount(id,op,value,now)
+    return %*{"name":profile{"name"}.getStr(name),"avatar":profile{"avatar"}.getStr}
+  expect s.maps.len > 0 or (s.signinOnly and op in ["browse","rooms"]),"Server online. No ranked maps approved yet."
   let fp = req{"fp"}.getStr
   expect name.len in 1..64 and name.find({'\0'..'\31','\127'}) < 0 and name.validateUtf8 == -1,"Invalid display name"
   s.prune(now)
@@ -222,52 +283,71 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
     expect fp in s.shared,"This map is not available for download"
     download = mapPrefix & shareMap(s.maps[fp].song)
     return
-  if op == "browse":
+  if op in ["browse","rooms"]:
     var rooms = newJArray()
     var membership:JsonNode
     for code,r in s.rooms:
-      if r.findPlayer(id) != nil:
+      if not r.solo and r.findPlayer(id) != nil:
         membership = %*{"code":code,"fp":r.fp}
       if r.privateRoom or r.start != 0 or r.members.len >= 8: continue
-      rooms.add %*{"code":code,"fp":r.fp,"host":r.members[0].name,"size":r.members.len,"title":s.maps[r.fp].song.title.runeSubStr(0,80)}
-    var approved = newJArray()
-    for hash,c in s.maps:
-      approved.add %*{"fp":hash,"title":c.song.title.runeSubStr(0,80),"download":hash in s.shared}
-    result = %*{"maps":approved,"rooms":rooms,"profile":s.ladder.profile(id),"leaders":s.ladder.topPlayers(id)}
+      let host = if r.members.len > 0: r.members[0].name else: ""
+      rooms.add %*{"code":code,"fp":r.fp,"host":host,"size":r.members.len,"title":s.maps[r.fp].song.title.runeSubStr(0,80)}
+    result = %*{"rooms":rooms,"profile":s.ladder.profile(id),"leaders":s.ladder.topPlayers(id,s.profileNames)}
+    if op == "browse": result["maps"] = s.catalogue
     if membership != nil: result["membership"] = membership
     if fp in s.maps: result["board"] = s.board(fp)
     return
   var code = req{"code"}.getStr
-  if op in ["create","join"]:
+  if op in ["create","join","solo"]:
     expect fp in s.maps or (op == "join" and fp == ""),"Chart or audio does not match an approved map"
-    for _,other in s.rooms:
+    var discardSolo = ""
+    for existingCode,other in s.rooms:
       let existing = other.findPlayer(id)
       if existing != nil:
+        if other.solo:
+          discardSolo = existingCode
+          continue
         if (op == "join" and code == other.code) or (op == "create" and other.fp == fp):
           existing.seen = now
           return s.view(other,existing,now)
         raise newException(ValueError,"Leave the current room first")
-    if op == "create":
-      expect s.rooms.len < 32,"All rooms are occupied"
+    if discardSolo != "": s.rooms.del(discardSolo)
+    if op in ["create","solo"]:
+      var count = 0
+      var vacant = ""
+      for existingCode,other in s.rooms:
+        if other.solo == (op == "solo"):
+          inc count
+          if other.members.len == 0: vacant = existingCode
+      if count >= 32 and vacant != "":
+        s.rooms.del(vacant)
+        dec count
+      expect count < 32,"All rooms are occupied"
       code = newKey()[0..5]
       while code in s.rooms: code = newKey()[0..5]
-      s.rooms[code] = Room(code:code,fp:fp,revision:1,privateRoom:req{"private"}.getBool)
+      s.rooms[code] = Room(code:code,fp:fp,revision:1,solo:op == "solo",privateRoom:op == "solo" or req{"private"}.getBool)
     expect code in s.rooms,"Room closed"
     let r = s.rooms[code]
     expect (fp == "" or r.fp == fp) and r.start == 0 and r.members.len < 8,"Room unavailable"
-    r.members.add Player(id:id,name:name,seen:now)
+    expect not r.solo or op == "solo","Room unavailable"
+    r.vacantUntil = 0
+    r.members.add Player(id:id,name:name,avatar:avatar,seen:now,ready:op == "solo")
   expect code in s.rooms,"Room closed"
   let r = s.rooms[code]
   let me = r.findPlayer(id)
   expect me != nil,"Room closed"
-  if op notin ["poll","join","create","leave"]:
+  if op notin ["poll","join","create","leave","solo"]:
     expect fp == r.fp and req{"revision"}.getInt == r.revision,"Room changed. Refresh and retry."
   me.seen = now
   case op
   of "create","join","poll": discard
   of "leave":
     r.depart(r.members.find(me))
-    if r.members.len == 0: s.rooms.del(code)
+    if r.members.len == 0:
+      if r.privateRoom: s.rooms.del(code)
+      else:
+        r.resetRound()
+        r.vacantUntil = now+120_000
     else: r.reopen()
     return %*{"left":true}
   of "select":
@@ -285,11 +365,11 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
   of "ready","unready":
     expect r.start == 0,"Round already started"
     me.ready = op == "ready"
-  of "start":
+  of "start","solo":
     expect r.start == 0 and me == r.members[0],"Only the host can start"
     for p in r.members: expect p.ready,"Waiting for players"
-    r.start = now+5000
-    r.expires = r.start+s.maps[fp].notes[^1].timeUs div 1000+180_000
+    r.start = now+(if r.solo: 2500 else: 5000)
+    r.expires = r.start+s.maps[fp].song.durationUs div 1000+180_000
     for p in r.members: p.ticket = newKey()
   of "submit":
     expect r.start > 0 and now >= r.start and me.ticket.len > 0 and
@@ -300,7 +380,8 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
     let elapsed = now-r.start
     expect abs(elapsed - samples[^1].t div 1000) <= 15_000 and
       elapsed+1000 >= samples[^1].t div 1000,"Round timing mismatch"
-    let game = verifyRun(s.maps[fp],samples)
+    let game = if s.maps[fp].notes.len > 0: verifyRun(s.maps[fp],samples)
+               else: verifyRun(legacyChart(s.root,s.maps[fp].song),samples)
     s.credit(fp,trace,me,game)
   else: raise newException(ValueError,"Invalid operation")
   return s.view(r,me,nowMs())
@@ -310,8 +391,9 @@ proc serveLobby(s:Service,port:int,bindAddr:string) {.async.} =
   proc handle(req:Request) {.async,gcsafe.} =
     let headers = newHttpHeaders({"Content-Type":"application/json","Cache-Control":"no-store"})
     if req.reqMethod == HttpGet and req.url.path == "/healthz":
-      await req.respond(Http200,$(%*{"protocol":lobbyVersion,"maps":s.maps.len,
-        "restricted":s.restricted}),headers)
+      let status = %*{"protocol":lobbyVersion,"maps":s.maps.len,"restricted":s.restricted and not s.signinOnly}
+      if s.signinOnly: status["discordRequired"] = %true
+      await req.respond(Http200,$status,headers)
       return
     let browser = req.reqMethod == HttpGet and req.url.path in [discordStart,discordCallback] and s.auth.enabled
     if not browser and (req.reqMethod != HttpPost or req.url.path != lobbyPath):
@@ -347,17 +429,20 @@ proc serveLobby(s:Service,port:int,bindAddr:string) {.async.} =
 when isMainModule:
   let root = getEnv("SYLPHIA_DATA",getAppDir())
   let listing = "--list" in commandLineParams()
-  let service = Service(folder:root/"scores")
+  let service = Service(folder:root/"scores",root:root)
   service.loadMaps(root,listing)
   if not listing:
     service.auth = initDiscord(root)
+    service.signinOnly = getEnv("SYLPHIA_SIGNIN_ONLY") == "1"
+    expect not service.signinOnly or service.auth.enabled,"Discord exchange required"
     service.loadPlayers(root)
     createDir(service.folder)
+    createDir(root/"profiles")
     service.loadBests()
     let port = parseInt(getEnv("SERVER_PORT","38472"))
     expect port in 1..65535,"Invalid port"
     let bindAddr = getEnv("SYLPHIA_BIND","127.0.0.1")
-    expect bindAddr in ["127.0.0.1","::1"] or service.restricted,
+    expect bindAddr in ["127.0.0.1","::1"] or service.signinOnly or service.restricted,
       "Configure players.txt before binding outside loopback"
     echo "Sylphia ranked preview | ",service.maps.len," approved maps | ",bindAddr,":",port
     waitFor service.serveLobby(port,bindAddr)

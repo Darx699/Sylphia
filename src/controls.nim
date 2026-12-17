@@ -232,7 +232,7 @@ proc action(cmd: string) =
   let pair = cmd.split(':', 1)
   let i = if pair.len == 2: parseInt(pair[1]) else: 0
   try:
-    if pair[0] in ["fetch","install","host","join","rank"] and not pref.online:
+    if pair[0] in ["fetch","install","host","join","rank","rankSignin","rankSolo","avatarPick","accountName"] and not pref.online:
       report("Online play is disabled in Settings.")
       return
     case pair[0]
@@ -271,13 +271,28 @@ proc action(cmd: string) =
     of "library": changePage(libraryPage)
     of "rank":
       when defined(rankedPreview): openRank()
+    of "rankSignin","rankSolo","avatarPick","accountName":
+      when defined(rankedPreview):
+        if connected or scanning:
+          report("Finish the library scan or leave your duel first.")
+          return
+        openRank(true)
+        if rankSession == "":
+          rankAfterLogin = cmd == "rankSolo"
+          rankAction("rankDiscord",0)
+        elif cmd == "rankSolo": startRankedSolo()
+        elif cmd == "avatarPick": chooseAvatar()
+        elif cmd == "accountName":
+          rankNameEntry = ""
+          edit = onlineNameField
     of "rankResults":
       if isRanked and page == results: rankResultPage = 1-rankResultPage
     of "rankAgain": returnToRoom()
     of "rankRefresh","rankPlayerId","rankCreate","rankJoin","rankMap","rankRooms","rankReady","rankStart",
        "rankPrivate","rankInvite","rankCopy","rankCode","rankAddress","rankTab","rankPick",
-       "rankDownload","rankReturn","rankDiscord","rankRedeem","rankCancel","rankLink",
-       "rankSignOut","rankPair","rankAccount":
+       "rankDownload","rankReturn","rankDiscord","rankRedeem","rankCancel",
+       "rankSignOut","rankPair","rankAccount","rankName","rankSaveName","rankAvatar",
+       "rankRemoveAvatar","rankFind","rankClearFind","rankBrowse","rankCustom","rankChoose":
       rankAction(pair[0],i)
     of "duel": changePage(duelPage)
     of "rules":
@@ -357,7 +372,7 @@ proc action(cmd: string) =
         migrationIndex = (migrationIndex+i+migrationItems.len) mod migrationItems.len
     of "findProfiles": refreshMigration()
     of "name": edit = nameField
-    of "options", "filters","mods":
+    of "options", "filters","mods","accountMenu":
       popover = cmd
       focus = -1
     of "preset":
@@ -530,6 +545,8 @@ proc fieldText(): var string =
   of rankedServerField: return rankAddress
   of roomCodeField: return rankInvite
   of discordCodeField: return rankPin
+  of onlineNameField: return rankNameEntry
+  of onlineSearchField: return rankSearch
   of tintField: return tintEntry
   else: return nameEntry
 proc key(code, unicode: int, shift, ctrl: bool) =
@@ -548,7 +565,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
   if numberKey(code, unicode, ctrl): return
   if edit != inactive:
     let textLimit = case edit
-      of nameField: 16
+      of nameField,onlineNameField: 16
       of rankedServerField: 254
       of roomCodeField: 6
       of discordCodeField: 12
@@ -567,6 +584,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       if code == enterKey and was == rankedServerField: action("rankRefresh")
       if code == enterKey and was == roomCodeField: action("rankInvite")
       if code == enterKey and was == discordCodeField: action("rankRedeem")
+      if code == enterKey and was == onlineNameField: action("rankSaveName")
       if code == enterKey and was == nameField: action("addprofile")
     elif code == 4194308:
       if fieldText().len > 0: fieldText() = fieldText().runeSubStr(0, fieldText().runeLen-1)
@@ -575,6 +593,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       if pasted.len > 0: fieldText() = pasted.splitLines()[0].runeSubStr(0,textLimit)
     elif unicode >= 32 and unicode < 0x110000 and fieldText().runeLen < textLimit:
       fieldText().add Rune(unicode).toUTF8
+    if edit == onlineSearchField: rankFilter()
     if page == libraryPage: filter()
     if page == configPage and edit == settingField: settingsPage=0
     if page == catalogPage and edit == catalogField: entryStart=0
@@ -647,6 +666,11 @@ proc scrollList(step:int) =
       let next = clamp(matchesIdx.find(selected)+step,0,matchesIdx.high)
       if matchesIdx[next] != selected: choose(matchesIdx[next])
   of catalogPage: entryStart = max(0,entryStart+6*step)
+  of rankPage:
+    if rankChoosing or (rankCode == "" and rankData.hasKey("rooms") and rankTab != 2):
+      let stride = if rankTab == 1: 4 else: 3
+      let n = if rankTab == 1: rankVisible.len else: rankData["rooms"].len
+      roomOffset = clamp(roomOffset+step*stride,0,max(0,(n-1) div stride)*stride)
   of configPage: settingsPage = max(0,settingsPage+step)
   of tapesPage: action("page:" & $step)
   of importPage: action("sources:" & $step)
@@ -773,7 +797,7 @@ proc input(n, e: Gd) =
       if buttonId in [4, 5]:
         let step = if buttonId == 4: -1 else: 1
         if page == libraryPage and not showHelp and popover == "": navigate(step)
-        if page in {tapesPage,catalogPage,importPage} and popover == "" and not showHelp: scrollList(step)
+        if page in {tapesPage,catalogPage,importPage,rankPage} and popover == "" and not showHelp: scrollList(step)
         if page == configPage and not showHelp and popover == "": scrollList(step)
       elif buttonId == 1:
         edit = inactive

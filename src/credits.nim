@@ -21,7 +21,9 @@ func splitCredits(text: string): TrackCredits =
 func trackCredits*(song: Song, recording = ""): TrackCredits =
   if recording notin [song.id,song.fingerprint]: result = splitCredits(recording)
   if result.artist == "" or result.title == "":
-    if song.title notin [song.id,song.fingerprint]:
+    # Plain text maps use their full title as the chart ID.
+    if song.title notin [song.id,song.fingerprint] or
+        (song.path.splitFile.ext.toLowerAscii == ".txt" and " - " in song.title):
       let map = splitCredits(song.title)
       if map.artist != "" and map.title != "": result = map
       else:

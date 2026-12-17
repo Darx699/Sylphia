@@ -1,4 +1,4 @@
-# Ranked preview 0.7.3
+# Ranked preview 0.7.4
 
 The public 0.6.4 build keeps ranked rooms and polling disabled. Direct duels are separate. See [the player guide](../launch/RANKED.txt) and [the server guide](../launch/SERVER.txt) for setup.
 
@@ -20,9 +20,13 @@ Clients connect explicitly to a trusted HTTPS origin or the loopback server. Dev
 
 On the official HTTPS origin, Discord sign-in uses the identify scope and S256 PKCE. The server verifies the browser cookie and state, exchanges the authorization code and reads the Discord user. A two-minute one-use code is bound to the game that opened the browser. The game sends discordLogin with the code and proof, then includes its in-memory session with subsequent requests. Sessions are bound to the installation and last up to twelve hours. Use discordLogout to revoke one. Run `python tests/test_discord.py PATH_TO_LOBBY_BINARY` to exercise this flow with a simulated provider.
 
-Discord player IDs default to SHA-256 of `discord:` followed by the decimal Discord ID. Players can copy the resolved ID while signed in. Approval still requires players.txt. An approved installation may explicitly associate one unapproved Discord account through discordLink. The original ID remains authoritative for access, scores and PP. Links persist on the server. See [Bloom operations](../deploy/bloom/README.md).
+Discord player IDs default to SHA-256 of `discord:` followed by the decimal Discord ID. Bloom requires Discord for every ranked player and accepts every valid sign-in. Existing linked identities retain their scores. A standalone server can still use a players.txt list. See [Bloom operations](../deploy/bloom/README.md).
 
-POST to `/v2` with one JSON line and a newline, followed by binary input only for submit. Send `v` as `sylphia-16-v2`, a display `name`, a private random 64-hex-character `key`, the chosen `fp` and room `code` when applicable. Supported operations are browse, download, create, join, select, ready, unready, start, poll, submit, return and leave. Download replies use a SYLMAP2 line followed by a chart and audio package. A separate share.txt grants download permission for a subset of approved hashes. Clients cannot upload maps.
+Use the profile menu to edit the online name and picture. The client crops and resizes pictures locally, then sends a fixed 64×64 RGBA4444 thumbnail with setAvatar. An empty payload clears the picture. The game sends a display value with setName. Names and pictures are stored by resolved ID in profiles/. Names can change without altering score ownership.
+
+POST to `/v2` with one JSON line and a newline. Only submit and setAvatar accept an additional payload. Send `v` as `sylphia-16-v2`, a display `name`, a private random 64-hex-character `key`, the chosen `fp` and room `code` when applicable. Operations include browse, rooms, download, create, join, select, ready, unready, start, solo, poll, submit, return and leave. Download replies use a SYLMAP2 line followed by a chart and audio package. A separate share.txt grants download permission for explicitly approved local maps. Legacy maps use Discover directly and verify the resulting revision locally.
+
+Play ranked starts a private one-player attempt with a 2.5-second lead-in and a fresh ticket. The server verifies solo and multiplayer submissions identically. Empty public rooms persist for two minutes and the next player becomes host. Private rooms close when everyone leaves.
 
 Map selections and rematches advance the room revision. Actions such as ready, start and submit must match both fingerprint and revision. Only the host can select and start. All players must be ready. Up to eight players receive a five-second countdown and separate one-use tickets. Clients poll during play. A player who has been absent for 90 seconds loses their seat. Completed results stay visible until the room resets.
 
@@ -34,7 +38,7 @@ Each map retains up to 1,000 personal bests ordered first by PP and then score. 
 
 ## Deployment limits
 
-Keep standalone servers on loopback. Bloom uses HTTPS, optional Discord sign-in and a private allowlist. Installation keys are still accepted, including after linking. Before public competition, require verified accounts, enforce per-client request and bandwidth limits at the proxy, define replay retention and duplicate review, moderate map approvals, back up scores and publish a player privacy notice. The current duplicate check covers saved leaderboard entries. Timestamp checks and simulation cannot prove human input. The PP curve still needs calibration against real charts and player data.
+Keep standalone servers on loopback. Bloom uses HTTPS and requires a Discord session. Before competitive events, enforce per-client request and bandwidth limits at the proxy, define replay retention and duplicate review, back up scores and publish a player privacy notice. The current duplicate check covers saved leaderboard entries. Timestamp checks and simulation cannot prove human input. The PP curve still needs calibration against real charts and player data.
 
 The server loads an approved chart revision and calls `verifyRun(chart, samples)`. This Nim verifier creates a fresh session with `defaultRules()`, uses the ordinary hit window, cursor hitbox and health model, and replays timestamps and cursor positions through the same simulation as the player. The caller receives a completed passing session or a `ValueError`. No client hit flags, outcomes, multipliers, settings, score, combo, pause, skip or grade are accepted.
 

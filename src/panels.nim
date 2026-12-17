@@ -106,9 +106,9 @@ proc resultScreen() =
     button(811, 482, 372, 55, "Rematch", "rematch", true, net.phase == ppResults)
   elif queued and queue.len > 0: button(795, 515, 400, 60, "Next   /   " & queue[0].mainTitle.short(22),
       "next", true)
-  button(60, 608, 210, 56, if isRanked: "Leave room" elif isReplay: "Replays" else: "Library", "leave",false,rankOp != "submit")
+  button(60, 608, 210, 56, if isRanked and not rankSoloMode: "Leave room" elif isReplay: "Replays" else: "Library", "leave",false,rankOp != "submit")
   if isRanked:
-    pickerButton(283,608,225,56,"Return to room","rankAgain",true,rankOp != "submit")
+    pickerButton(283,608,225,56,if rankSoloMode: "Play again" else: "Return to room","rankAgain",true,rankOp != "submit")
   if not isDuel and not isRanked:
     button(283, 608, 215, 56, "Retry     `", "retry", true)
     if not isReplay and not queued: button(512, 608, 247, 56, "Watch replay", "watch", false, latestTape != "")

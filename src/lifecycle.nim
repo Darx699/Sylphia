@@ -545,6 +545,51 @@ proc verify(n: Gd) =
     echo "QA TIMEOUT ", qaStep
     quitSoon = true
     return
+  if "--rank-solo" in args:
+    if scanning or frameNo < 12 or loading != idleLoad or rankOp != "" or time-qaTime < 0.6: return
+    qaTime = time
+    case qaStep
+    of 0:
+      if songs.len == 0: quitSoon = true; return
+      rankOnlineCatalog = true
+      rankApprovedFiles.incl current.fingerprint
+    of 1:
+      snapshot(n,"library-online")
+      action("accountMenu")
+    of 2:
+      snapshot(n,"account-menu")
+      action("radio")
+    of 3:
+      snapshot(n,"radio")
+      action("radioStop")
+      action("rank")
+      action("rankRefresh")
+    of 4:
+      if not rankData.hasKey("maps"):
+        echo "QA RANK ERROR ",rankMessage
+        quitSoon = true
+        return
+      snapshot(n,"room-list")
+      action("rankTab:1")
+    of 5:
+      snapshot(n,"online-maps")
+      action("back")
+    of 6:
+      # Loopback smoke uses the standalone server, never a production session.
+      openRank(true)
+      startRankedSolo()
+    else:
+      if page == results:
+        echo "QA SOLO verified=",rankVerified," score=",game.score," pp=",rankData{"pp"}.getInt
+        snapshot(n,"solo-results")
+        action("leave")
+        quitSoon = true
+      elif page == rankPage and rankMessage != "":
+        echo "QA RANK ERROR ",rankMessage
+        quitSoon = true
+      return
+    inc qaStep
+    return
   if "--rank-host" in args or "--rank-guest" in args:
     let host = "--rank-host" in args
     if scanning or frameNo < 9 or loading != idleLoad or rankOp != "": return
@@ -725,6 +770,7 @@ proc tick(n: Gd, dt: float64) =
     var lib: Library
     if takeScan(lib):
       updateLibrary(move lib)
+      if page == rankPage: rankFilter()
       if pendingTape != "":
         playTape(pendingTape)
         pendingTape = ""
@@ -774,6 +820,7 @@ proc bye(n: Gd) =
     icons.clear()
     if saveTimer > 0: persist()
     freeSound()
+    setAvatar("")
     freeCanvas()
     echo "EXIT Sylphia"
 entryPoint(AppHooks(ready: ready, draw: draw, tick: tick, input: input, exit: bye))

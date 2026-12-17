@@ -1,4 +1,4 @@
-SYLPHIA   /   PRIVATE LOBBY SERVER   /   0.7.3   /   WINDOWS x64
+SYLPHIA   /   PRIVATE LOBBY SERVER   /   0.7.4   /   WINDOWS x64
 
 Extract this archive into a writable folder. Open PowerShell there.
 The server starts only after you approve at least one map. No music,
@@ -18,7 +18,7 @@ player identities or scores are included.
    denies all players. Without the file anyone who can reach the service
    can play or download shared maps. Private rooms are unlisted.
 5. Run .\SylphiaLobby.exe and leave the window open. On the same PC,
-   open Ranked in Sylphia and connect to http://127.0.0.1:38472
+   sign out, open Online, choose Custom server and use http://127.0.0.1:38472
    Choose a map, create a room, ready up and start. Ctrl+C stops hosting.
 
 Restart to reload approvals, sharing or players. Keep the scores\ folder

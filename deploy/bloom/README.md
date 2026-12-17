@@ -1,23 +1,34 @@
-# Sylphia ranked lobby on Bloom
+# Sylphia Online on Bloom
 
-Use the Generic Languages Python 3.12 template with the default `app.py` startup file. The launcher supervises the native Linux executable, handles Discord HTTPS exchanges over an authenticated loopback socket and creates empty access lists on first startup. Use Bloom's HTTPS website connection for the client. Never use cleartext HTTP for a player login.
+Use the Generic Languages Python 3.12 template on the dedicated ranked split with a Bloom HTTPS website connection. The launcher supervises the native Linux executable and handles Discord HTTPS exchanges over an authenticated loopback socket. It uses `https://sylphia.blockworlds.io/auth/discord/callback` for Discord application 1346947564112707614. It needs outbound HTTPS to discord.com and uses S256 PKCE without a client secret.
 
-The official service uses `https://sylphia.blockworlds.io/auth/discord/callback` for Discord application 1346947564112707614. It needs outbound HTTPS to discord.com and no client secret. Preserve `discord-links.json` across upgrades. Each entry maps a hashed Discord identity to an existing approved player ID. To unlink, stop the split, back up the file, remove the corresponding entry and restart. Remove the approved ID from players.txt as well to revoke access for both methods. No scores are moved.
+## Sign-in and player data
 
-## Updating
+Bloom sets `SYLPHIA_SIGNIN_ONLY=1`. Every verified Discord account can play. An installation key on its own cannot join, download, edit profiles or submit scores. The previous players.txt list is ignored in this mode. Preserve discord-links.json for identities linked on 0.7.3. The server keeps player names and thumbnails in profiles/ and bests in scores/. Sign-in sessions expire on restart. A rollback to 0.7.3 restores the previous allowlist.
 
-For an existing 0.7.2 split, use `deploy\bloom\package.ps1 -Upgrade` and extract `discord073.zip` at the server root. Set the startup file to `discord073.py` and restart the ranked split. To roll back, restore `app.py` as the startup file and restart. The upgrade archive contains only the new executable and launcher.
+## Verify the legacy catalogue
 
-From the repository root on Windows with Nim 2.2.8 and Zig 0.14.1 on PATH, run `deploy\bloom\package.ps1`. On the ranked split, stop the service, back up the data, upload the generated archive, extract it at the root and start the service. The archive excludes all state. Preserve `maps/`, `scores/`, `players.txt`, `approved.txt` and `share.txt`. Do not upload client key files.
+From the repository root with Nim and Python installed, run the commands below. The download reads several gigabytes from the official Rhythia CDN. Start the downloader first and the processor in another terminal so it can release temporary music files as they arrive. Use a fresh .cache/legacy directory when the bundled catalogue changes.
 
-## Access and maps
+```powershell
+nim c -d:release --nimcache:.cache/indexnim --out:.cache/index_legacy.exe tools/index_legacy.nim
+python -B tools/fetch_legacy.py
+```
 
-Use **Copy player ID** with the exact HTTPS origin to get a player's public ID. Put approved IDs in `players.txt`, one per line. This launcher creates an empty file if absent, so a new deployment denies access until configured. Each approval grants access to the whole private preview, including maps in the sharing list.
+```powershell
+python -B tools/build_legacy.py --follow
+nim c -d:release --nimcache:.cache/archiveQA --out:.cache/archivecheck.exe tests/check_legacy_archive.nim
+.\.cache\archivecheck.exe .cache\legacy
+```
 
-Use the matching Windows server with `--list` on a separate local folder of reviewed maps to identify each SHA-256 hash. Put the matching files under `maps/` on the server and add only approved revisions to `approved.txt`. Only add an approved hash to `share.txt` when both chart and audio may be redistributed. Restart just the ranked split to apply changes.
+Review .cache/legacy/exceptions.json and fetch.log. Only parsed SSPMs with embedded audio, notes and supported lengths produce server entries. The client includes src/legacy_hashes.txt for offline badges. Online play uses the live catalogue. The server archive contains fingerprints, titles, note coordinates and timing, without audio or artwork. The client checks the exact file fingerprint before installing an eligible chart from Discover. Items flagged broken are excluded from direct downloads.
 
-## Verification
+## Upgrade
 
-`GET /healthz` reports protocol, map count and whether access is restricted. Expect `sylphia-16-v2` and `restricted=true`. No keys are required for this check. With zero maps the Bloom launcher opts into standby via `SYLPHIA_ALLOW_EMPTY=1`. In standby the ranked client receives a message about pending map approval after successful authentication. Other players receive an access denial. Ordinary standalone launches still require approved maps.
+With Nim 2.2.8 and Zig 0.14.1 on PATH, run `deploy\bloom\package.ps1 -Upgrade -IncludeLegacy` with a fresh destination. Extract discord074.zip at the server root. Set the startup file to discord074.py and restart only the ranked split. To roll back, restore discord073.py as the startup file and restart. For a fresh install omit -Upgrade and start app.py. Preserve maps/, scores/, profiles/, discord-links.json, players.txt, approved.txt and share.txt. Never upload player keys.
 
-DuckPanel may show **Starting** while the HTTP endpoint works. Verify both the health response and a client connection after any restart. The underlying allocation is also reachable directly. Keep the allowlist active and add network filtering and traffic limits before expanding access.
+Use the Windows server with --list in a separate folder of reviewed maps to identify additional revisions. Put matching files under maps/ and add approved hashes to approved.txt. Only list an approved hash in share.txt when both chart and audio may be redistributed. Restart to apply changes.
+
+## Check the live server
+
+GET /healthz should report sylphia-16-v2, the expected map count, restricted=false and discordRequired=true. An unsigned browse must return a Discord sign-in prompt. DuckPanel sometimes shows Starting while HTTP is already available. Verify the HTTPS endpoint before announcing a build.

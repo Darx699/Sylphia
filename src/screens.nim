@@ -30,36 +30,53 @@ proc iconKey(x, y: float, name, cmd, hint: string, filled = false, active = fals
 proc heading(title, sub: string) =
   label(60, 158, title, 40, white, heavy)
   rawLabel(61, 190, if page == results: sub else: tr(sub), 17, dim, regular, 1140)
+proc profileLabel():string =
+  when defined(rankedPreview):
+    if rankSession != "": return rankUsername
+  pref.name
+
+proc profilePortrait(x,y,size:float,over=false) =
+  glass(x,y,size,size,white.fade(if over: 0.2 else: 0.1),int(size/2),18)
+  when defined(rankedPreview):
+    if rankSession != "" and drawAvatar(x,y,size): return
+  rawCenter(x,y+size*0.65,size,profileLabel().runeSubStr(0,1).toUpperAscii,int(size*0.4))
+
 proc nav() =
   let y = 59.0-libraryLift()
   icon("logo", 80, y, 44,rgb(0xffffff))
   label(112, y+9, "Sylphia", 28, white, heavy)
-  when defined(rankedPreview):
-    if page == libraryPage and not connected: button(266,y-22,128,44,"Ranked","rank",false,not scanning)
   const sections = [(libraryPage,"Library","library"), (catalogPage,"Discover","catalog"),
-                    (duelPage,"Duel","duel"), (tapesPage,"Replays","tapes")]
-  glass(417, y-25, 446, 50, white.fade(0.078), 25, 11)
+                    (duelPage,"Online","duel"), (tapesPage,"Replays","tapes")]
+  const navLeft = 284.0
+  const tabWidth = 136.0
+  const gap = 10.0
+  glass(navLeft, y-25, 10+tabWidth*sections.len.float+gap*(sections.len-1).float, 50, white.fade(0.078), 25, 11)
   for i, section in sections:
-    let x = 422.0+i.float*109
-    let over = hot(x, y-20, 109, 40, section[2])
-    let active = page == section[0]
-    if active or over: glass(x, y-20, 109, 40, white.fade(if active: 0.16 else: 0.09), 20, 0)
-    center(x+4, y+6, 101, section[1], 16, if active or over: white else: dim, if active: heavy else: regular)
-    if section[0] == duelPage and connected: disc(x+84, y, 3, mint)
+    let x = navLeft+5+i.float*(tabWidth+gap)
+    let online = section[0] == duelPage
+    let cmd = if defined(rankedPreview) and online and not connected: "rank" else: section[2]
+    let over = hot(x, y-20, tabWidth, 40, cmd)
+    let active = page == section[0] or (online and page == rankPage)
+    if active or over: glass(x, y-20, tabWidth, 40, white.fade(if active: 0.16 else: 0.09), 20, 0)
+    center(x+12, y+6, tabWidth-24, section[1], 16, if active or over: white else: dim, if active: heavy else: regular)
+    if online and connected: disc(x+tabWidth-12, y, 3, mint)
   if not connected and (radio or matchesIdx.len > 0):
     let active = radio and not radioPaused
-    let overRadio = hot(879,y-22,133,44,"radio")
+    let overRadio = hot(892,y-22,122,44,"radio")
     let ink = if active: mint elif overRadio or radio: white else: dim
-    glass(879,y-22,133,44,ink.fade(if overRadio: 0.18 elif radio: 0.12 else: 0.06),22,0)
-    icon("broadcast",906,y,22,ink)
-    label(927,y+6,"Radio",16,ink,heavy)
+    glass(892,y-22,122,44,ink.fade(if overRadio: 0.18 elif radio: 0.12 else: 0.06),22,10)
+    icon("broadcast",918,y,22,ink)
+    label(938,y+6,"Radio",16,ink,heavy,50)
     if active: disc(994,y,3,mint)
   iconKey(1053, y, "help", "help", "How to play")
   iconKey(1108, y, "settings", "config", "Settings", false, page == configPage)
-  let over = hot(1142, y-22, 44, 44, "profile")
-  if over: hoverHint = pref.name.short(15)
-  glass(1144, y-20, 40, 40, white.fade(if over: 0.2 else: 0.1), 20, 18)
-  rawCenter(1144, y+6, 40, pref.name.runeSubStr(0, 1).toUpperAscii, 16)
+  let over = hot(1142, y-22, 44, 44, if defined(rankedPreview): "accountMenu" else: "profile")
+  if over: hoverHint = profileLabel().short(15)
+  profilePortrait(1144,y-20,40,over)
+  when defined(rankedPreview):
+    if rankSession != "":
+      disc(1179,y+15,6,navy)
+      disc(1179,y+15,4,mint)
   iconKey(1220, y, "exit", "quit", "Quit")
 
 proc field(x, y, w: float, text, placeholder, cmd: string, active: bool) =
@@ -75,6 +92,10 @@ proc field(x, y, w: float, text, placeholder, cmd: string, active: bool) =
 proc libraryHeight(): float =
   let rows = clamp(matchesIdx.len,3,libraryRows())
   163.0 + rows.float*86
+
+proc libraryRanked(s:Song):bool =
+  when defined(rankedPreview):
+    result = isApproved(s.fingerprint)
 
 proc libraryScreen() =
   if songs.len == 0:
@@ -111,8 +132,13 @@ proc libraryScreen() =
     picture(s.trackCover, left+28, y+12, 55, 55)
     rawLabel(left+101, y+35, s.mainTitle.short(24), 19, white, heavy, 244)
     rawLabel(left+101, y+58, s.artist.short(27), 15, dim, regular, 238)
-    right(left+w-86, y+46, 50, stamp(s.durationUs), 15, if on: white else: dim, regular)
-    if s.fingerprint in pref.favorites: icon("liked", left+w-101, y+40, 14, mint)
+    let ranked = libraryRanked(s)
+    let infoY = if ranked: y+31 else: y+46
+    right(left+w-86, infoY, 50, stamp(s.durationUs), 15, if on: white else: dim, regular)
+    if s.fingerprint in pref.favorites: icon("liked", left+w-101, infoY-6, 14, mint)
+    if ranked:
+      glass(left+w-99,y+42,68,22,mint.fade(0.12),11,0)
+      center(left+w-94,y+58,58,"Ranked",13,mint,heavy)
   if count > rows:
     let track = h - 195
     let sh = max(18.0, track*rows.float/count.float)
@@ -134,25 +160,36 @@ proc libraryScreen() =
     if pref.rules.noFail: meta.add "    ·    " & tr("No fail")
     rawCenter(x, 527, 624, meta, 16, dim, regular)
     let y = 591.0
+    let ranked = not connected and libraryRanked(s)
+    let spread = if ranked: 54.0 else: 0.0
     if not connected:
       let active = if radio: radioSong.fingerprint == s.fingerprint and not radioPaused else: previewing
-      iconKey(678,y,if not active: "preview" elif radio: "pause" else: "stop","preview",
+      iconKey(678-spread,y,if not active: "preview" elif radio: "pause" else: "stop","preview",
           if not active: "Preview   P" elif radio: "Pause" else: "Stop",true,active,54)
     let liked = s.fingerprint in pref.favorites
-    iconKey(746, y, if liked: "liked" else: "heart", "favorite", if liked: "Unlike   F" else: "Like   F",
+    iconKey(746-spread, y, if liked: "liked" else: "heart", "favorite", if liked: "Unlike   F" else: "Like   F",
         true, liked, 54)
-    let over = hot(790, y-29, 201, 58, "play")
-    glass(790, y-29, 201, 58, if over: mint else: white, 29, 0)
-    if connected: center(790, y+7, 201, "Return to duel", 18, navy)
+    if ranked:
+      pickerButton(734,y-29,118,58,"Play","play")
+      let over = hot(864,y-29,180,58,"rankSolo")
+      glass(864,y-29,180,58,if over: white else: mint,29,0)
+      icon("rating",891,y,19,navy)
+      center(909,y+6,119,"Play ranked",18,navy)
+      if over:
+        hoverHint = tr(if rankSession == "": "Sign in to rank" else: "Standard rules")
     else:
-      icon("play", 860, y, 20, navy)
-      label(882, y+7, "Play", 20, navy, heavy)
-    if not connected: iconKey(1034, y, "queue", "queue", "Add to queue   Q", true, false, 54)
+      let over = hot(790, y-29, 201, 58, "play")
+      glass(790, y-29, 201, 58, if over: mint else: white, 29, 0)
+      if connected: center(790, y+7, 201, "Return to duel", 18, navy)
+      else:
+        icon("play", 860, y, 20, navy)
+        label(882, y+7, "Play", 20, navy, heavy)
+    if not connected: iconKey(1034+spread, y, "queue", "queue", "Add to queue   Q", true, false, 54)
     let activeMods = pref.rules != defaultRules() or pref.noPause or pref.practiceMs > 0
-    let overMods = hot(1075,y-27,78,54,"mods")
+    let overMods = hot(1075+spread,y-27,78,54,"mods")
     if overMods: hoverHint = tr("Mods") & "   ·   " & pref.rules.speed.fmt(2) & "×   M"
-    glass(1075,y-27,78,54,if activeMods: mint.fade(0.18) elif overMods: white.fade(0.18) else: white.fade(0.08),26,14)
-    center(1075,y+6,78,"Mods",16,if activeMods: mint else: white)
+    glass(1075+spread,y-27,78,54,if activeMods: mint.fade(0.18) elif overMods: white.fade(0.18) else: white.fade(0.08),26,14)
+    center(1075+spread,y+6,78,"Mods",16,if activeMods: mint else: white)
     if pb.hits+pb.misses > 0:
       if pb.stars >= 0: rating(844, 643, 15, pb.stars)
       center(x, 668, 624, (if pb.passed: "Best" else: "Best attempt") & "    " & points(pb.score) &
@@ -167,7 +204,9 @@ proc dismissOutside() =
 proc radioPopup() =
   dismissOutside()
   let y = 96.0-libraryLift()
-  glass(618,y,396,230,rgb(0x141a29,0.985),24,18)
+  glass(618,y,396,230,navy.fade(0.90),30,0)
+  pickerPanel(618,y,396,230)
+  glass(638,y+18,68,68,white.fade(0.13),14,9)
   picture(radioSong.trackCover,642,y+22,60,60)
   rawLabel(718,y+45,radioTitle.short(29),19,white,heavy,263)
   rawLabel(718,y+70,radioArtist.short(32),15,dim,regular,263)
@@ -181,6 +220,7 @@ proc radioPopup() =
   rawLabel(642,y+128,stamp(pos),14,dim)
   rawCenter(936,y+128,60,stamp(duration),14,dim,regular)
   hoverHint = ""
+  glass(636,y+141,360,62,white.fade(0.055),31,9)
   iconKey(666,y+172,"shuffle","radioShuffle","Shuffle",false,radioShuffle)
   iconKey(741,y+172,"skip-back","radioPrev","Previous")
   iconKey(816,y+172,if radioPaused: "play" else: "pause","radioPause",
@@ -190,6 +230,22 @@ proc radioPopup() =
   if hoverHint != "": rawCenter(688,y+218,256,hoverHint,14,mint,regular)
 
 proc drawPopover() =
+  if popover == "accountMenu":
+    dismissOutside()
+    let y = 96.0-libraryLift()
+    let signed = rankSession != ""
+    let h = if signed: 308.0 else: 202.0
+    glass(866,y,348,h,navy.fade(0.93),30,0)
+    pickerPanel(866,y,348,h)
+    profilePortrait(890,y+21,48)
+    rawLabel(953,y+41,profileLabel().short(18),19,white,heavy,235)
+    label(953,y+63,if signed: "Online" else: "Local profile",15,if signed: mint else: dim)
+    pickerButton(889,y+88,302,43,if signed: "Manage account" else: "Sign in with Discord","rankSignin",true,not connected)
+    if signed:
+      pickerButton(889,y+141,302,43,"Change display name","accountName",false,not connected)
+      pickerButton(889,y+194,302,43,"Upload picture","avatarPick",false,not connected)
+    pickerButton(889,y+h-61,302,42,"Local profiles","profile")
+    return
   if popover == "update":
     dismissOutside()
     box(-2000,-1200,5280,3120,rgb(0x02030a,0.62))

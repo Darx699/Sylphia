@@ -65,7 +65,7 @@ proc post(job:Request):string =
     var len = 4'u32
     check WinHttpQueryHeaders(req,0x20000013,nil,addr status,addr len,nil) != 0 and status == 200
     let download = job.downloadFp.len == 64
-    let limit = if download: maxMapBytes+mapPrefix.len else: 256*1024
+    let limit = if download: maxMapBytes+mapPrefix.len else: 4*1024*1024
     let deadline = getMonoTime().ticks+(if download: 60_000_000_000'i64 else: 6_000_000_000'i64)
     var buffer:array[16384,char]
     while true:
@@ -93,7 +93,7 @@ proc run() {.thread.} =
         if job.generation != generation.load(): continue
         reply.song = installMap(reply.data[mapPrefix.len..^1],job.downloadFp,job.root)
         reply.data = "{\"installed\":true}"
-      elif reply.data.len > 256*1024: reply.data = ""
+      elif reply.data.len > 4*1024*1024: reply.data = ""
     except CatchableError:
       reply.data = if job.downloadFp.len > 0: "{\"error\":\"Map verification or installation failed\"}" else: ""
     if job.generation == generation.load(): output.send(move reply)

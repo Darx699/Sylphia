@@ -51,8 +51,8 @@ proc profile*(ladder:Ladder,id:string):JsonNode =
   let p = ladder.people[id]
   %*{"pp":p.total,"place":p.place,"maps":p.runs.len}
 
-proc topPlayers*(ladder:Ladder,id:string):JsonNode =
+proc topPlayers*(ladder:Ladder,id:string,names:Table[string,string]=default(Table[string,string])):JsonNode =
   result = newJArray()
   for i in 0..<min(ladder.leaders.len,8):
     let p = ladder.leaders[i]
-    result.add %*{"name":p.name,"place":p.place,"pp":p.total,"maps":p.runs.len,"self":p.id==id}
+    result.add %*{"name":names.getOrDefault(p.id,p.name),"place":p.place,"pp":p.total,"maps":p.runs.len,"self":p.id==id}

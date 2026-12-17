@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 if (!$Redot) { throw 'Supply the Redot editor with -Redot.' }
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 $server = Join-Path $Destination 'Server'
-$zip = Join-Path $Destination 'Sylphia-Lobby-Windows-v0.7.3.zip'
+$zip = Join-Path $Destination 'Sylphia-Lobby-Windows-v0.7.4.zip'
 if ((Test-Path -LiteralPath $server) -or (Test-Path -LiteralPath $zip)) { throw 'Use a fresh destination.' }
 Push-Location $PSScriptRoot
 try {

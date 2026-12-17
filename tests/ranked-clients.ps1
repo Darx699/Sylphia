@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Preview, [switch]$Render)
+param([Parameter(Mandatory)][string]$Preview, [switch]$Render, [switch]$Solo)
 $ErrorActionPreference='Stop'
 $Preview = (Resolve-Path -LiteralPath $Preview).Path
 $server = "$Preview\Server\SylphiaLobby.exe"
@@ -17,7 +17,7 @@ try {
     $env:APPDATA = "$testDir\testdata"
     New-Item -ItemType Directory -Force -Path "$testDir\host\songs","$testDir\guest","$testDir\maps",$env:APPDATA | Out-Null
     foreach($role in @('host','guest')) {
-        Copy-Item -Path "$Preview\Sylphia-Ranked-Windows-v0.7.3\Sylphia.*" -Destination "$testDir\$role"
+        Copy-Item -Path "$Preview\Sylphia-Ranked-Windows-v0.7.4\Sylphia.*" -Destination "$testDir\$role"
     }
     foreach($map in @('First','Second')) {
         Copy-Item -LiteralPath "$PSScriptRoot\..\launch\sfx\new_best.wav" -Destination "$testDir\maps\$map.wav"
@@ -30,12 +30,21 @@ try {
     $service = Start-Process -FilePath $server -WorkingDirectory $testDir -RedirectStandardOutput "$testDir\lobby.log" -RedirectStandardError "$testDir\lobby.err" -WindowStyle Hidden -PassThru
     Start-Sleep -Milliseconds 400
     if ($service.HasExited) { throw "Local port unavailable or server failed. Check $testDir\lobby.err" }
-    foreach($role in @('host','guest')) {
+    $participants = if ($Solo) { @('host') } else { @('host','guest') }
+    foreach($role in $participants) {
         $display = if ($Render -and $role -eq 'host') {'--windowed','--resolution','1280x720'} else {'--headless'}
-        $arguments = @($display) + @('--audio-driver','Dummy','--quit-after','35000','--','--verify',"--rank-$role")
+        $mode = if ($Solo) { '--rank-solo' } else { "--rank-$role" }
+        $arguments = @($display) + @('--audio-driver','Dummy','--quit-after','35000','--','--verify',$mode)
         $players += Start-Process -FilePath "$testDir\$role\Sylphia.exe" -WorkingDirectory "$testDir\$role" -ArgumentList $arguments -RedirectStandardOutput "$testDir\$role.log" -RedirectStandardError "$testDir\$role.err" -WindowStyle Hidden -PassThru
     }
     foreach ($p in $players) { $p.WaitForExit(55000) | Out-Null }
+    if ($Solo) {
+        Get-Content "$testDir\host.err","$testDir\lobby.err" | Select-Object -Last 12
+        $log = Get-Content "$testDir\host.log"
+        $log | Select-String 'READY|LIBRARY|PLAY|QA|RESULT|EXIT|CAPTURE|Sylphia:'
+        if (!($log -match 'QA SOLO verified=true score=[1-9]\d* pp=[1-9]')) { throw 'Solo verification failed' }
+        return
+    }
     Get-Content "$testDir\host.err","$testDir\guest.err","$testDir\lobby.err" | Select-Object -Last 12
     foreach($role in @('host','guest')) {
         $log = Get-Content "$testDir\$role.log"

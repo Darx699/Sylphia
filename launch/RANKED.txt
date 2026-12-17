@@ -1,4 +1,4 @@
-SYLPHIA   /   RANKED PREVIEW   /   0.7.3   /   WINDOWS x64
+SYLPHIA   /   RANKED PREVIEW   /   0.7.4   /   WINDOWS x64
 
 Extract this preview into its own folder and launch Sylphia.exe.
 It shares your Sylphia library, profiles and local scores. It contains no
@@ -6,30 +6,30 @@ songs and does not publish to the itch.io update channel.
 
 PLAY
 
-Open Ranked in the library. The default is the private Sylphia lobby.
-Choose Sign in with Discord, authorize basic identity in your browser,
-then paste the 12-character code into Ranked with Ctrl + V and press Enter.
+Open your profile in the top right and choose Sign in with Discord.
+Authorize basic identity in your browser. Paste the 12-character code
+back into Sylphia with Ctrl + V and press Enter.
 It lasts two minutes. Never share this code with anyone.
 
-Copy player ID while signed in to request approval. If this PC already has
-access, Link this player lets your Discord use that same ID, access and
-scores across PCs. Only link your own player. Only the host can undo it.
-Connect joins the server. Open Account outside a room to sign out.
+Anyone signed in can play on the official server. Manage account lets you
+change your display name, upload or remove a picture, or sign out.
 Sign-in ends on game exit, server restart or after twelve hours.
 
-You can still use Connect without Discord for a device ID. To host locally
-enter http://127.0.0.1:38472 or paste a trusted HTTPS server origin.
-If the host restricts access, enter their exact server address and use
-Copy player ID. Give the host the copied ID only. Never send a key file.
+Choose a song with the Ranked badge in Library and select Play ranked
+to earn PP solo. Regular Play keeps your mods and practice settings.
+Press Play again after a ranked run for another verified attempt.
 
-Browse Approved maps. Download map appears only for authorized downloads.
-For other maps, import an exact copy of the listed chart and audio first.
+Open Online for rooms and standings. Search Ranked maps by title.
+Installed maps appear first. Install from Discover fetches a map from
+Rhythia and checks it against the ranked revision before installing.
+For other maps, import an exact copy of the chart and audio first.
 Use the room type switch to choose Open room or Private room, then Create
 room. A private room is hidden from the browser. Use Copy code to invite
 players on the same server. Paste the six-character code and click Join.
+Empty open rooms stay available for two minutes. Join one to take over.
 
 Ready loads and checks the chart and music. The host can start alone or
-with up to seven guests. Use the arrows between rounds to change maps.
+with up to seven guests. Use Change map between rounds to find a song.
 Everyone must ready up again. Standard rules apply with no pause, practice
 or speed modifiers. Audio offset must be between -250 and +250 ms.
 R abandons the run. Space skips the outro after the final judgment.
@@ -37,12 +37,16 @@ R abandons the run. Space skips the outro after the final judgment.
 Return to room stays with the group. When all players have returned or
 left, the host can pick another chart or play the same one again.
 Open Standings to see the highest overall PP totals on this server.
+Online also offers Direct duel for peer play. For a standalone host,
+sign out and choose Custom server. Use http://127.0.0.1:38472 locally.
 
 PRIVACY
 
 Connecting sends a server-specific secret key and your display name.
 Discord login shares your Discord ID and username with the Sylphia lobby.
-Your Discord username replaces your profile name in new ranked results.
+Your Discord username is your initial online display name. Changing it
+in Sylphia does not change Discord. Players see your name and picture in
+rooms. Uploads send a square 64 by 64 thumbnail. Your original stays local.
 Local profiles share the session. Sign out before sharing this PC.
 Each completed pass sends a timestamped cursor trace so the server can
 recalculate your score. A server can observe your IP address. Connect only

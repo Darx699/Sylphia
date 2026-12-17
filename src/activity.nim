@@ -12,7 +12,7 @@ proc activityLines(): tuple[details, state: string] =
     (mode,chart.song.title)
   of paused: ("Paused",chart.song.title)
   of results: ("Viewing results",chart.song.title)
-  of rankPage: ("Ranked",if rankCode.len > 0: "In a lobby" else: "Browsing rooms")
+  of rankPage: ("Online",if rankCode.len > 0: "In a lobby" elif rankProof != "": "Signing in" else: "Browsing rooms")
   of duelPage: ("In a duel lobby",if connected: "Choosing a map" else: "Setting up a duel")
   of configPage: ("In settings","Adjusting preferences")
   of catalogPage: ("Discovering songs","Browsing the catalogue")

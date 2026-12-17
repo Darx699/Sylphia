@@ -21,7 +21,7 @@ type
     id*, title*, creator*, difficultyName*, download*: string
     difficulty*, noteCount*, version*: int
     broken*: bool
-    checksum: string
+    checksum, expectedRanked: string
   CatalogOrigin* = enum coBundled, coLegacy, coSaved, coUpdated
   CatalogResult* = object
     origin: CatalogOrigin
@@ -277,6 +277,8 @@ proc installSspm*(dir: string, entry: CatalogEntry, data: string): string =
   ensure data.len in 1..MaxMap, "Invalid download size"
   if entry.checksum != "":
     ensure sha256Hex(data) == entry.checksum, "Map checksum mismatch"
+  if entry.expectedRanked != "":
+    ensure sha256Hex(sha256Hex(data)) == entry.expectedRanked, "Ranked map revision changed"
   let chart = parseSspm(data, false)
   ensure chart.audioExt != "" and chart.notes.len > 0, "Map requires embedded music and notes"
   let folder = dir / "maps"
@@ -427,6 +429,11 @@ proc startDiscover*(dataDir: string, refresh = false) =
 
 proc startInstall*(dataDir: string, entry: CatalogEntry) =
   begin(Job(kind: install, dataDir: dataDir, entry: entry))
+
+proc installRanked*(dataDir,id,fp,title:string) =
+  ensure id.validId and fp.len == 64 and fp.allCharsInSet(HexDigits),"Invalid map"
+  startInstall(dataDir,CatalogEntry(id:id,title:title,expectedRanked:fp,
+    download:"https://cdn.rhythia.net/maps/" & id & ".sspm"))
 
 proc takeCatalog*(response: var CatalogResult): bool =
   if not running: return false
