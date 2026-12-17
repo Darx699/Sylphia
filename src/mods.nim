@@ -41,10 +41,17 @@ proc initModAtlas() =
     for i,item in modIcons:
       icons[item.asset] = loadResource("res://art/icons/" & item.asset & ".svg")
       icons["pace" & $i] = icons["play"]
+      icons["preset" & $i] = icons["play"]
     return
   if img.call("is_compressed").boolean: discard img.call("decompress")
   img.call("convert",5) # RGBA8
   let db = singleton("ClassDB")
+  proc registerIcon(key:string, tile:Gd, pixels:seq[byte]) =
+    tile.call("set_data",256,256,false,5,bytes(pixels))
+    tile.call("resize",96,96,4)
+    tile.call("generate_mipmaps")
+    icons[key] = db.call("class_call_static","ImageTexture","create_from_image",tile)
+
   for i in 0..15:
     let x = columns[i mod 4]
     let y = rows[i div 4]
@@ -62,14 +69,30 @@ proc initModAtlas() =
         pixels[a] = byte(pixels[a].float*edge)
       else:
         pixels[a] = byte(clamp((pixels[a].int-56)*255 div 196,0,255))
-    tile.call("set_data",256,256,false,5,bytes(pixels))
-    tile.call("resize",96,96,4)
-    tile.call("generate_mipmaps")
     let key = if i < 8: "pace" & $i else: modIcons[i-8].asset
-    icons[key] = db.call("class_call_static","ImageTexture","create_from_image",tile)
+    registerIcon(key,tile,pixels)
+    if i < 8:
+      # Replays keep the full medallion. For the picker, isolate the white
+      # chevrons so the button itself supplies the only circular background.
+      for j in 0..<65536:
+        let dx = j mod 256-128
+        let dy = j div 256-128
+        let p = j*4
+        let alpha = if dx*dx+dy*dy > 10609: 0 else: clamp((pixels[p].int-211)*255 div 38,0,255)
+        for channel in 0..2: pixels[p+channel] = 255
+        pixels[p+3] = byte(alpha)
+      registerIcon("preset" & $i,tile,pixels)
 
 proc speedIcon(i:int,x,y,size:float,c:Ink) =
   icon("pace" & $i,x,y,size,c)
+
+proc modButton(i:int,y:float,action,asset:string,size:float,on:bool,offset=0.0):bool =
+  let x = 310.0+i.float*83
+  result = hot(x,y,76,76,action)
+  glass(x+5,y+5,66,66,white.fade(if on: 0.146 elif result: 0.19 else: 0.085),33,
+        if on: 30 else: 14)
+  icon(asset,x+38+offset,y+38,size,if on: mint else: white)
+  if on: disc(x+61,y+15,4,mint)
 
 proc modValue(x:float,id:int) =
   let y = 447.0
@@ -98,34 +121,22 @@ proc modsPopup() =
     rawLabel(410,145,current.mainTitle.short(40),16,dim,regular,412)
   pickerButton(850,113,119,44,"Reset","resetMods")
   let speed = pref.rules.speed
-  var headingText = tr("Speed") & "   " & speed.fmt(2) & "×"
+  var headingText = tr("Speed")
   var hintText = speedDescription(speed)
   for i,item in modIcons:
-    let x = 310.0+i.float*83.0
     let on = optionValue(item.id) == "On"
-    let over = hot(x,178,76,76,"mod:" & $item.id)
-    if over:
+    if modButton(i,178,"mod:" & $item.id,item.asset,item.size-4,on):
       headingText = tr(optionName(item.id)) & "   ·   " & tr(optionValue(item.id))
       hintText = settingHint(item.id)
-    let ink = if on: mint else: white
-    glass(x+5,183,66,66,white.fade(if on: 0.146 elif over: 0.19 else: 0.085),33,
-          if on: 30 else: 14)
-    icon(item.asset,x+38,216,item.size-4,ink)
-    if on: disc(x+61,193,4,mint)
   label(310,297,"Speed",18,white,heavy)
   if selected in 0..<songs.len:
     right(740,297,224,stamp(round(current.durationUs.float/speed).int64),16,dim,regular)
   for i,rate in speedPresets:
-    let x = 310.0+i.float*83
+    const opticalOffset = [1.5,1.0,-0.5,0.0,-0.5,-1.0,-1.0,-1.0]
     let on = abs(rate-speed) < 0.000001
-    let over = hot(x,310,76,78,"preset:" & $i)
-    if over:
+    if modButton(i,310,"preset:" & $i,"preset" & $i,56,on,opticalOffset[i]):
       headingText = tr("Speed") & "   " & speedMarks[i] & "   ·   " & rate.fmt(2) & "×"
       hintText = speedDescription(rate)
-    let ink = if on: mint elif over: white else: white.fade(0.82)
-    pickerSelection(x,310,76,78,on,over)
-    speedIcon(i,x+38,336,39,ink)
-    rawCenter(x+2,378,72,rate.fmt(2) & "×",15,ink,if on: heavy else: regular)
   label(310,431,modText("Custom speed","Vitesse personnalisée","Velocidad personalizada"),17,dim)
   label(667,431,"Practice start",17,dim)
   modValue(310,8)

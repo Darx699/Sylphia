@@ -1,4 +1,4 @@
-Sylphia 0.6.2
+Sylphia 0.6.3
 
 Original Sylphia work is covered by LICENSE.txt in the game directory.
 The earlier project by Basil is credited in Basil-MIT.txt.

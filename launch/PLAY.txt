@@ -1,4 +1,4 @@
-SYLPHIA   /   Windows x64   /   0.6.2
+SYLPHIA   /   Windows x64   /   0.6.3
 
 Extract the entire ZIP into its own folder and run Sylphia.exe.
 Keep Sylphia.pck and sylphia.dll beside it. No editor is needed.
