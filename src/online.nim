@@ -1,4 +1,4 @@
-## Included by client. No outgoing requests until the player chooses Connect.
+## Included by client. Ranked requests require an explicit player action.
 import std/json
 import lobbyhttp, lobbywire, digest
 
@@ -10,6 +10,22 @@ var
   rankDelay, roomOffset, rankResultPage, rankTab, rankRetries: int
   rankLast: int64
   rankPrepared, rankVerified, rankConfirm, rankPrivate: bool
+  rankSession, rankAccountId, rankUsername, rankProof, rankPin:string
+  rankCanLink, rankLinked, rankApproved:bool
+
+proc clearDiscord() =
+  rankSession = ""
+  rankAccountId = ""
+  rankUsername = ""
+  rankProof = ""
+  rankPin = ""
+  rankCanLink = false
+  rankLinked = false
+  rankApproved = false
+  if edit == discordCodeField: edit = inactive
+
+proc serverAddress():string =
+  rankAddress.strip().strip(leading=false,chars={'/'})
 
 proc rankLocal(fp:string):int =
   for i,s in songs:
@@ -40,6 +56,7 @@ proc loadRankKey() =
 
 proc rankSend(op:string,code="",next="") =
   if rankOp notin ["","poll"]: return
+  if op in ["submit","poll","return"] and rankCode == "": return
   loadRankKey()
   let name = pref.name.replace("[","(").replace("{","(").runeSubStr(0,16)
   let header = %*{"v":lobbyVersion,"key":rankKey,"name":name,"op":op,
@@ -47,6 +64,13 @@ proc rankSend(op:string,code="",next="") =
     "next":next,"private":rankPrivate,"revision":rankData{"revision"}.getInt,
     "code":(if code.len > 0: code else: rankCode),
     "ticket":(if op == "submit": rankData{"ticket"}.getStr else: "")}
+  if rankSession != "" or op.startsWith("discord"):
+    if rankUrl != officialLobby or "--verify" in args: return
+    if op == "discordLogin":
+      header["proof"] = %rankProof
+      header["pin"] = %rankPin.strip()
+    else:
+      header["session"] = %rankSession
   var body = $header & "\n"
   if op == "submit":
     body.add rankTrace
@@ -58,12 +82,14 @@ proc rankSend(op:string,code="",next="") =
 proc openRank() =
   if connected or scanning: return
   if rankAddress == "":
-    rankAddress = localLobby
+    rankAddress = if "--verify" in args: localLobby else: officialLobby
     let file = userDir/"ranked_url.txt"
     if fileExists(file) and "--verify" notin args and getFileSize(file) <= 256:
       rankAddress = readFile(file).strip()
   if radio: stopRadio()
   cancelLobby()
+  rankProof = ""
+  rankPin = ""
   rankKey = ""
   rankOp = ""
   rankCode = ""
@@ -79,6 +105,7 @@ proc openRank() =
 proc rankBack() =
   if rankOp == "submit": return
   cancelLobby()
+  if rankOp == "discordLogout": clearDiscord()
   rankOp = ""
   rankPrepared = false
   rankVerified = false
@@ -102,6 +129,10 @@ proc leaveRanked() =
 
 proc returnToRoom() =
   if not isRanked or page != results or rankOp notin ["","poll"]: return
+  if rankCode == "":
+    isRanked = false
+    changePage(rankPage)
+    return
   rankPrepared = false
   rankVerified = false
   rankConfirm = false
@@ -115,21 +146,47 @@ proc rankAction(cmd:string,i:int) =
   if page != rankPage or rankOp notin ["","poll"]: return
   rankMessage = ""
   case cmd
-  of "rankRefresh","rankPlayerId":
-    let url = rankAddress.strip().strip(leading=false,chars={'/'})
+  of "rankRefresh","rankPlayerId","rankDiscord":
+    let url = serverAddress()
+    if rankProof != "" or (rankSession != "" and url != officialLobby): return
     if not validLobbyUrl(url) or ("--verify" in args and url != localLobby):
       rankMessage = "Use an HTTPS origin or http://127.0.0.1:38472"
       return
     if url != rankUrl:
       rankKey = ""
       rankUrl = url
-    if cmd == "rankPlayerId":
+    if cmd == "rankDiscord":
+      if url != officialLobby or rankSession != "": return
+      rankProof = newKey()
+      rankPin = ""
+      edit = discordCodeField
+      singleton("OS").call("shell_open",officialLobby & "/auth/discord/start?challenge=" & sha256Hex(rankProof))
+    elif cmd == "rankPlayerId":
       loadRankKey()
-      singleton("DisplayServer").call("clipboard_set",sha256Hex(rankKey))
+      let id = if rankSession != "": rankAccountId else: sha256Hex(rankKey)
+      singleton("DisplayServer").call("clipboard_set",id)
       report("Player ID copied for this server")
     else:
       rankSend("browse")
-  of "rankAddress": edit = rankedServerField
+  of "rankAddress":
+    if rankSession == "" and rankProof == "": edit = rankedServerField
+  of "rankPair": edit = discordCodeField
+  of "rankCancel": clearDiscord()
+  of "rankRedeem":
+    if rankProof == "" or rankUrl != officialLobby: return
+    if rankPin.len != 12 or not rankPin.allCharsInSet(HexDigits):
+      rankMessage = "Paste the 12 characters shown in your browser."
+    else:
+      edit = inactive
+      rankSend("discordLogin")
+  of "rankLink":
+    if rankCanLink and rankSession != "": rankSend("discordLink")
+  of "rankSignOut":
+    if rankSession != "": rankSend("discordLogout")
+  of "rankAccount":
+    if rankCode == "":
+      rankData = newJObject()
+      rankCatalogue = newJArray()
   of "rankCode": edit = roomCodeField
   of "rankInvite":
     let code = rankInvite.strip().toLowerAscii()
@@ -273,6 +330,10 @@ proc tickOnline():bool =
   let op = rankOp
   rankOp = ""
   rankPoll = time+(if page == playing: 5.0 else: 0.7)
+  if op == "discordLogout":
+    clearDiscord()
+    report(if raw.len > 0: "Signed out" else: "Signed out locally")
+    return
   if op == "leave":
     rankSend("browse")
     return
@@ -286,7 +347,31 @@ proc tickOnline():bool =
     requireRank response.kind == JObject
     if response{"error"}.getStr != "":
       rankMessage = response{"error"}.getStr.short(56)
+      if rankSession != "" and rankMessage.startsWith("Session expired"):
+        clearDiscord()
+        rankCode = ""
+        rankData = newJObject()
+        rankCatalogue = newJArray()
+        rankPrepared = false
+        rankConfirm = false
+        rankPoll = Inf
+        return
       rankPoll = time+2
+      return
+    if op in ["discordLogin","discordLink"]:
+      let token = response{"session"}.getStr
+      let id = response{"id"}.getStr
+      let username = response{"name"}.getStr
+      requireRank rankUrl == officialLobby and token.len == 64 and token.allCharsInSet(HexDigits)
+      requireRank id.len == 64 and id.allCharsInSet(HexDigits) and username.len in 1..64
+      clearDiscord()
+      rankSession = token
+      rankAccountId = id
+      rankUsername = username
+      rankCanLink = response{"canLink"}.getBool
+      rankLinked = response{"linked"}.getBool
+      rankApproved = response{"approved"}.getBool
+      rankMessage = ""
       return
     if op == "download":
       requireRank installed.fingerprint == rankFp and installed.path != ""

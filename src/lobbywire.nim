@@ -8,6 +8,7 @@ const
   mapPrefix* = "SYLMAP2\n"
   lobbyBodyLimit* = 4096 + MaxRankSamples*12
   localLobby* = "http://127.0.0.1:38472"
+  officialLobby* = "https://sylphia.blockworlds.io"
 
 proc newKey*(): string =
   var data: array[32,byte]

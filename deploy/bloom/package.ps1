@@ -1,8 +1,10 @@
 [CmdletBinding()]
-param([string]$Destination = (Join-Path $PSScriptRoot '..\..\build\bloom'))
+param([string]$Destination = (Join-Path $PSScriptRoot '..\..\build\bloom'),
+      [switch]$Upgrade)
 $ErrorActionPreference = 'Stop'
 $Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 $zip = Join-Path $Destination 'sylphia.zip'
+if ($Upgrade) { $zip = Join-Path $Destination 'discord073.zip' }
 if (Test-Path -LiteralPath $zip) { throw 'Use a fresh destination.' }
 Push-Location (Join-Path $PSScriptRoot '..\..')
 try {
@@ -18,8 +20,14 @@ try {
     if (!$headers -or !(Test-Path -LiteralPath "$headers\nimbase.h")) { throw 'Cannot find Nim headers' }
     & zig cc -target x86_64-linux-musl -static -w -fno-strict-aliasing -pthread -O2 -s "-I$headers" "-I$PWD\src" @sources -o "$files\SylphiaLobby" -lm -lrt -ldl
     if ($LASTEXITCODE) { throw 'Linux linking failed' }
-    Copy-Item -LiteralPath "$PSScriptRoot\main.py" -Destination "$files\app.py"
-    Copy-Item -LiteralPath LICENSE.txt,docs\Nim-license.txt,docs\Basil-MIT.txt -Destination $files
+    if ($Upgrade) {
+        Rename-Item -LiteralPath "$files\SylphiaLobby" -NewName 'SylphiaLobby073'
+        $launcher = [IO.File]::ReadAllText("$PSScriptRoot\main.py").Replace('"SylphiaLobby"', '"SylphiaLobby073"')
+        [IO.File]::WriteAllText("$files\discord073.py", $launcher)
+    } else {
+        Copy-Item -LiteralPath "$PSScriptRoot\main.py" -Destination "$files\app.py"
+        Copy-Item -LiteralPath LICENSE.txt,docs\Nim-license.txt,docs\Basil-MIT.txt -Destination $files
+    }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($files,$zip)
     Write-Output "Ready $zip"

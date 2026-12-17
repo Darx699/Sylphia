@@ -129,25 +129,56 @@ proc rankScreen() =
   if hasList or inside:
     let profile = rankData{"profile"}
     let place = profile{"place"}.getInt
-    rawLabel(372,66,pref.name.short(16),18,white,heavy,198)
+    let display = if rankSession != "": rankUsername else: pref.name
+    rawLabel(372,66,display.short(16),18,white,heavy,198)
     label(588,66,if place == 0: "Unranked" else: "#" & $place,18,mint,heavy)
     label(712,66,points(profile{"pp"}.getInt) & " pp",18,white,heavy)
     label(865,66,rankedMapCount(profile{"maps"}.getInt),16,dim)
-  pickerButton(1044,36,174,46,if inside: "Leave room" else: "Library","back")
+  if hasList and not inside:
+    pickerButton(1044,36,174,46,"Account","rankAccount",false,not busy)
+  else:
+    pickerButton(1044,36,174,46,if inside: "Leave room" else: "Library","back")
   pickerPanel(60,119,650,477)
   pickerPanel(730,119,488,477)
   if inside: roomPlayers(live)
   elif hasList: browseRanked(busy)
+  elif rankProof != "":
+    label(92,175,"Finish Discord sign-in",27,white,heavy)
+    label(92,223,"Authorize Sylphia in your browser, then paste the code.",17,dim)
+    field(92,254,580,rankPin,"12-character code","rankPair",edit == discordCodeField)
+    pickerButton(92,323,193,49,"Sign in","rankRedeem",true,not busy and rankPin.len == 12)
+    pickerButton(299,323,159,49,"Cancel","rankCancel",false,not busy)
+    label(92,440,"Use Ctrl + V to paste. The code lasts two minutes.",17,dim)
+    label(92,475,"Never send the code to another person.",17,mint,heavy)
+  elif rankSession != "":
+    label(92,174,"DISCORD ACCOUNT",15,mint,heavy)
+    rawLabel(92,220,"@" & rankUsername,27,white,heavy,564)
+    label(92,260,if rankLinked: "Linked player" elif rankApproved: "Approved player" else: "Awaiting host approval",17,dim)
+    pickerButton(92,294,174,49,"Connect","rankRefresh",true,not busy and rankApproved)
+    pickerButton(278,294,210,49,"Copy player ID","rankPlayerId",false,not busy)
+    pickerButton(500,294,167,49,"Sign out","rankSignOut",false,not busy)
+    if rankCanLink:
+      label(92,408,"Link this Discord to the approved player on this PC?",17,white,heavy)
+      label(92,441,"Other PCs can then use this player’s scores and access.",17,dim)
+      label(92,471,"Only the host can undo this. Skip on a shared PC.",17,dim)
+      pickerButton(92,502,246,49,"Link this player","rankLink",false,not busy)
+    elif not rankApproved:
+      label(92,418,"Give the host your copied ID to request access.",17,dim)
+    else:
+      label(92,418,"Your Discord name appears in rooms and standings.",17,dim)
+      label(92,452,"Sign out before leaving a shared PC.",17,dim)
   else:
     label(92,175,"Join a server",27,white,heavy)
-    label(92,221,"Use a trusted HTTPS server or the local preview.",17,dim)
+    label(92,221,"Use a trusted HTTPS server or http://127.0.0.1:38472",17,dim)
     field(92,244,580,rankAddress,"Server address","rankAddress",edit == rankedServerField)
     pickerButton(92,310,199,50,if busy: "Connecting…" else: "Connect","rankRefresh",true,not busy)
     pickerButton(310,310,205,50,"Copy player ID","rankPlayerId",false,not busy)
-    label(92,422,"Connecting shares your name and a server-specific key.",17,dim)
-    label(92,453,"On completion, the server replays your cursor input",17,dim)
-    label(92,484,"to verify your score and calculate performance points.",17,dim)
-    label(92,553,"Your local songs stay private.",17,mint,heavy)
+    if serverAddress() == officialLobby:
+      pickerButton(92,389,280,50,"Sign in with Discord","rankDiscord",false,not busy)
+      label(392,420,"Use your ID on any PC",16,mint,heavy)
+    label(92,492,"Connect shares your name and a server-specific key.",17,dim)
+    label(92,525,"Discord sign-in shares your Discord ID and username.",17,dim)
+    label(92,558,"The server verifies completed runs using cursor input.",17,dim)
   let index = rankLocal(rankFp)
   let item = mapIndex(rankFp)
   let owned = index >= 0 and item >= 0
@@ -188,5 +219,5 @@ proc rankScreen() =
                elif rankMessage != "": rankMessage elif busy: "Connecting…"
                elif inside: "Standard rules   ·   R to leave a run   ·   Only completed passes are submitted"
                elif hasList: rankUrl
-               else: "Private preview   ·   No public matchmaking service"
+               else: "Private preview   ·   Host approval required on Sylphia"
   rawLabel(65,657,status,18,if rankMessage == "": dim else: peach,regular,1120)

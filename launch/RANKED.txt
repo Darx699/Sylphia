@@ -1,4 +1,4 @@
-SYLPHIA   /   RANKED PREVIEW   /   0.7.2   /   WINDOWS x64
+SYLPHIA   /   RANKED PREVIEW   /   0.7.3   /   WINDOWS x64
 
 Extract this preview into its own folder and launch Sylphia.exe.
 It shares your Sylphia library, profiles and local scores. It contains no
@@ -6,9 +6,19 @@ songs and does not publish to the itch.io update channel.
 
 PLAY
 
-Open Ranked in the library. Use the default address to try a lobby server
-running on this computer, or paste a trusted HTTPS server origin. Click
-Connect. There is no official public server in this preview.
+Open Ranked in the library. The default is the private Sylphia lobby.
+Choose Sign in with Discord, authorize basic identity in your browser,
+then paste the 12-character code into Ranked with Ctrl + V and press Enter.
+It lasts two minutes. Never share this code with anyone.
+
+Copy player ID while signed in to request approval. If this PC already has
+access, Link this player lets your Discord use that same ID, access and
+scores across PCs. Only link your own player. Only the host can undo it.
+Connect joins the server. Open Account outside a room to sign out.
+Sign-in ends on game exit, server restart or after twelve hours.
+
+You can still use Connect without Discord for a device ID. To host locally
+enter http://127.0.0.1:38472 or paste a trusted HTTPS server origin.
 If the host restricts access, enter their exact server address and use
 Copy player ID. Give the host the copied ID only. Never send a key file.
 
@@ -31,6 +41,9 @@ Open Standings to see the highest overall PP totals on this server.
 PRIVACY
 
 Connecting sends a server-specific secret key and your display name.
+Discord login shares your Discord ID and username with the Sylphia lobby.
+Your Discord username replaces your profile name in new ranked results.
+Local profiles share the session. Sign out before sharing this PC.
 Each completed pass sends a timestamped cursor trace so the server can
 recalculate your score. A server can observe your IP address. Connect only
 to servers you trust. Your name and verified results can appear on that

@@ -1,7 +1,7 @@
 ## Sylphia ranked preview. Run behind a TLS reverse proxy for internet play.
 import std/[algorithm, asynchttpserver, asyncdispatch, json, monotimes, os, strutils, tables, times, sets]
 from std/unicode import validateUtf8, runeSubStr
-import ./[charts, rhythm, ranked, lobbywire, digest, standings, mapshare]
+import ./[charts, rhythm, ranked, lobbywire, digest, standings, mapshare, discordauth]
 
 type
   Player = ref object
@@ -16,6 +16,7 @@ type
     revision:int
     privateRoom:bool
   Service = ref object
+    auth:DiscordAuth
     maps: OrderedTable[string,Chart]
     rooms: OrderedTable[string,Room]
     boards:Table[string,JsonNode]
@@ -185,11 +186,36 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
   expect op == "submit" or body.len == cut+1,"Unexpected request data"
   let key = req{"key"}.getStr
   expect key.len == 64 and key.allCharsInSet(HexDigits),"Missing player key"
-  let id = sha256Hex(key)
+  let device = sha256Hex(key)
+  var id = device
+  var name = req{"name"}.getStr.strip()
+  if op in ["discordLogin","discordLink","discordLogout"] or req.hasKey("session"):
+    var token = req{"session"}.getStr
+    if op == "discordLogin":
+      token = s.auth.redeem(req{"proof"}.getStr,req{"pin"}.getStr,device,now)
+    let user = s.auth.resolve(token,device,now)
+    if op == "discordLogout":
+      s.auth.signOut(token)
+      return %*{"signedOut":true}
+    if op in ["discordLogin","discordLink"]:
+      var canLink = s.restricted and device in s.allowed and user.account notin s.allowed and
+        s.auth.unlinked(user)
+      if canLink:
+        for rows in s.boards.values:
+          for row in rows:
+            if row{"id"}.getStr == user.account: canLink = false
+      if op == "discordLink":
+        expect canLink,"This player ID cannot be linked."
+        s.auth.link(user)
+        canLink = false
+      id = s.auth.playerId(user)
+      return %*{"session":token,"id":id,"name":user.name,"canLink":canLink,
+        "approved":not s.restricted or id in s.allowed,"linked":id != user.account}
+    id = s.auth.playerId(user)
+    name = user.name
   expect not s.restricted or id in s.allowed,"Not approved. Send your player ID to the host."
   expect s.maps.len > 0,"Server online. No ranked maps approved yet."
   let fp = req{"fp"}.getStr
-  let name = req{"name"}.getStr.strip()
   expect name.len in 1..64 and name.find({'\0'..'\31','\127'}) < 0 and name.validateUtf8 == -1,"Invalid display name"
   s.prune(now)
   if op == "download":
@@ -287,7 +313,8 @@ proc serveLobby(s:Service,port:int,bindAddr:string) {.async.} =
       await req.respond(Http200,$(%*{"protocol":lobbyVersion,"maps":s.maps.len,
         "restricted":s.restricted}),headers)
       return
-    if req.reqMethod != HttpPost or req.url.path != lobbyPath:
+    let browser = req.reqMethod == HttpGet and req.url.path in [discordStart,discordCallback] and s.auth.enabled
+    if not browser and (req.reqMethod != HttpPost or req.url.path != lobbyPath):
       await req.respond(Http404,"{}",headers)
       return
     var output:string
@@ -299,6 +326,9 @@ proc serveLobby(s:Service,port:int,bindAddr:string) {.async.} =
       inc rate.count
       s.recent[req.hostname] = rate
       expect rate.count <= 400,"Too many requests"
+      if browser:
+        await s.auth.browserLogin(req,now)
+        return
       var download:string
       let reply = s.dispatch(req.body,now,download)
       if download.len > 0:
@@ -320,6 +350,7 @@ when isMainModule:
   let service = Service(folder:root/"scores")
   service.loadMaps(root,listing)
   if not listing:
+    service.auth = initDiscord(root)
     service.loadPlayers(root)
     createDir(service.folder)
     service.loadBests()

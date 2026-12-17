@@ -276,7 +276,8 @@ proc action(cmd: string) =
     of "rankAgain": returnToRoom()
     of "rankRefresh","rankPlayerId","rankCreate","rankJoin","rankMap","rankRooms","rankReady","rankStart",
        "rankPrivate","rankInvite","rankCopy","rankCode","rankAddress","rankTab","rankPick",
-       "rankDownload","rankReturn":
+       "rankDownload","rankReturn","rankDiscord","rankRedeem","rankCancel","rankLink",
+       "rankSignOut","rankPair","rankAccount":
       rankAction(pair[0],i)
     of "duel": changePage(duelPage)
     of "rules":
@@ -528,6 +529,7 @@ proc fieldText(): var string =
   of ipField: return address
   of rankedServerField: return rankAddress
   of roomCodeField: return rankInvite
+  of discordCodeField: return rankPin
   of tintField: return tintEntry
   else: return nameEntry
 proc key(code, unicode: int, shift, ctrl: bool) =
@@ -549,6 +551,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       of nameField: 16
       of rankedServerField: 254
       of roomCodeField: 6
+      of discordCodeField: 12
       else: 48
     if code in [enterKey, escKey, 4194306]:
       let was = edit
@@ -563,6 +566,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       if code == enterKey and was == ipField: action("join")
       if code == enterKey and was == rankedServerField: action("rankRefresh")
       if code == enterKey and was == roomCodeField: action("rankInvite")
+      if code == enterKey and was == discordCodeField: action("rankRedeem")
       if code == enterKey and was == nameField: action("addprofile")
     elif code == 4194308:
       if fieldText().len > 0: fieldText() = fieldText().runeSubStr(0, fieldText().runeLen-1)
