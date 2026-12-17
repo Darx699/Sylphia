@@ -273,7 +273,10 @@ proc action(cmd: string) =
       when defined(rankedPreview): openRank()
     of "rankResults":
       if isRanked and page == results: rankResultPage = 1-rankResultPage
-    of "rankRefresh","rankCreate","rankJoin","rankMap","rankRooms","rankReady","rankStart":
+    of "rankAgain": returnToRoom()
+    of "rankRefresh","rankPlayerId","rankCreate","rankJoin","rankMap","rankRooms","rankReady","rankStart",
+       "rankPrivate","rankInvite","rankCopy","rankCode","rankAddress","rankTab","rankPick",
+       "rankDownload","rankReturn":
       rankAction(pair[0],i)
     of "duel": changePage(duelPage)
     of "rules":
@@ -523,6 +526,8 @@ proc fieldText(): var string =
   of settingField: return settingsQuery
   of catalogField: return catalogQuery
   of ipField: return address
+  of rankedServerField: return rankAddress
+  of roomCodeField: return rankInvite
   of tintField: return tintEntry
   else: return nameEntry
 proc key(code, unicode: int, shift, ctrl: bool) =
@@ -540,6 +545,11 @@ proc key(code, unicode: int, shift, ctrl: bool) =
     return
   if numberKey(code, unicode, ctrl): return
   if edit != inactive:
+    let textLimit = case edit
+      of nameField: 16
+      of rankedServerField: 254
+      of roomCodeField: 6
+      else: 48
     if code in [enterKey, escKey, 4194306]:
       let was = edit
       edit = inactive
@@ -551,13 +561,15 @@ proc key(code, unicode: int, shift, ctrl: bool) =
           dirty()
         else: report("Use a six-digit RGB colour, e.g. #8ACBFF")
       if code == enterKey and was == ipField: action("join")
+      if code == enterKey and was == rankedServerField: action("rankRefresh")
+      if code == enterKey and was == roomCodeField: action("rankInvite")
       if code == enterKey and was == nameField: action("addprofile")
     elif code == 4194308:
       if fieldText().len > 0: fieldText() = fieldText().runeSubStr(0, fieldText().runeLen-1)
     elif ctrl and code == 86:
       let pasted = $singleton("DisplayServer").call("clipboard_get")
-      if pasted.len > 0: fieldText() = pasted.splitLines()[0].runeSubStr(0, if edit == nameField: 16 else: 48)
-    elif unicode >= 32 and unicode < 0x110000 and fieldText().runeLen < (if edit == nameField: 16 else: 48):
+      if pasted.len > 0: fieldText() = pasted.splitLines()[0].runeSubStr(0,textLimit)
+    elif unicode >= 32 and unicode < 0x110000 and fieldText().runeLen < textLimit:
       fieldText().add Rune(unicode).toUTF8
     if page == libraryPage: filter()
     if page == configPage and edit == settingField: settingsPage=0
@@ -619,6 +631,7 @@ proc key(code, unicode: int, shift, ctrl: bool) =
       if page == paused:
         resume()
       elif isDuel: action("rematch")
+      elif isRanked: action("rankAgain")
       elif queued and queue.len > 0: action("next")
       else: leavePlay()
   elif page == duelPage and code == enterKey: action("ready")

@@ -1,26 +1,35 @@
+proc rankedMapCount(n:int):string =
+  if n == 1: "1 map" else: $n & " maps"
+
 proc rankBoard(x,y,w:float) =
   let board = rankData{"board"}
   if board == nil or board.len == 0:
     label(x,y,"No verified scores yet",17,dim)
     return
   var i = 0
+  var place = 0
   for row in board:
-    let base = y+i.float*36
+    let base = y+i.float*33
+    if i == 0 or row{"pp"} != board[i-1]{"pp"} or row{"score"} != board[i-1]{"score"}:
+      place = i+1
     inc i
-    label(x,base,$i,16,dim)
-    rawLabel(x+32,base,row{"name"}.getStr.short(16),17,white,heavy,w-145)
-    right(x+w-110,base,110,$row{"pp"}.getInt & " pp",17,mint,heavy)
+    label(x,base,$place,16,dim)
+    rawLabel(x+32,base,row{"name"}.getStr.short(16),17,white,heavy,w-200)
+    right(x+w-178,base,91,points(row{"score"}.getInt),15,dim)
+    right(x+w-86,base,86,$row{"pp"}.getInt & " pp",17,mint,heavy)
 
 proc rankResults() =
-  glass(778,231,440,344,navy.fade(0.62),28)
+  pickerPanel(778,231,440,344)
   label(811,276,"RANKED",16,mint,heavy)
   if rankVerified:
-    label(811,327,$rankData{"pp"}.getInt & " pp   ·   Verified",27,white,heavy)
+    let gain = rankData{"gain"}.getInt
+    label(811,325,$rankData{"pp"}.getInt & " pp   ·   Verified",24,white,heavy)
+    right(1040,324,145,if gain > 0: "+" & $gain & " overall" else: "Best held",15,dim)
   else:
     rawLabel(811,327,rankMessage,18,white,heavy,375)
   let players = rankData{"players"}
   if players.len > 1:
-    button(1002,248,184,39,if rankResultPage == 0: "Room scores" else: "Leaderboard","rankResults")
+    pickerButton(1002,248,184,39,if rankResultPage == 0: "Room scores" else: "Leaderboard","rankResults")
   if rankResultPage == 0 or players.len <= 1:
     label(811,364,"BEST PERFORMANCES",14,dim,heavy)
     rankBoard(811,403,371)
@@ -28,84 +37,156 @@ proc rankResults() =
     var i = 0
     for p in players:
       let y = 365+i.float*25
-      rawLabel(811,y,p{"name"}.getStr.short(16),16,white,heavy,183)
+      rawLabel(811,y,p{"name"}.getStr.short(16),16,if p{"self"}.getBool: mint else: white,heavy,183)
       if p{"done"}.getBool:
         right(996,y,99,points(p{"score"}.getInt),15,dim)
         right(1096,y,90,$p{"pp"}.getInt & " pp",16,mint,heavy)
-      else: right(996,y,190,"No result yet",15,dim)
+      else: right(996,y,190,if p{"returned"}.getBool: "No score" else: "No result yet",15,dim)
       inc i
+
+proc rankPager(count,stride:int,busy:bool) =
+  if count <= stride: return
+  pickerButton(91,534,120,42,"Previous","rankRooms:-" & $stride,false,not busy and roomOffset>0)
+  center(250,561,268,$(roomOffset+1) & " – " & $min(count,roomOffset+stride) & "   /   " & $count,15,dim)
+  pickerButton(556,534,120,42,"Next","rankRooms:" & $stride,false,not busy and roomOffset+stride<count)
+
+proc browseRanked(busy:bool) =
+  glass(86,142,594,48,white.fade(0.078),24,11)
+  for i,s in ["Rooms","Approved maps","Standings"]:
+    let x = 91+i.float*195
+    let over = not busy and hot(x,147,193,38,"rankTab:" & $i)
+    if i == rankTab or over: glass(x,147,193,38,white.fade(if i==rankTab: 0.16 else: 0.08),19,0)
+    center(x,172,193,s,16,if i==rankTab or over: white else: dim,if i==rankTab: heavy else: regular)
+  case rankTab
+  of 0:
+    let rooms = rankData["rooms"]
+    field(91,209,272,rankInvite,"Room code","rankCode",edit == roomCodeField)
+    pickerButton(375,209,130,46,"Join","rankInvite",false,not busy and rankInvite.len==6)
+    pickerButton(518,209,158,46,"Refresh","rankRefresh",false,not busy)
+    if rooms.len == 0:
+      center(91,361,585,"No open rooms",24,white,heavy)
+      center(91,399,585,"Enter a code or start your own room.",18,dim,regular)
+    for i in roomOffset..<min(rooms.len,roomOffset+3):
+      let y = 276+(i-roomOffset).float*83
+      let room = rooms[i]
+      glass(87,y,593,73,white.fade(0.05),17)
+      rawLabel(105,y+30,room{"title"}.getStr.short(40),18,white,heavy,420)
+      rawLabel(105,y+55,room{"host"}.getStr.short(16) & "    ·    " & $room{"size"}.getInt & " / 8",15,dim,regular,410)
+      pickerButton(537,y+13,128,46,"Join","rankJoin:" & $i,false,not busy)
+    rankPager(rooms.len,3,busy)
+  of 1:
+    for i in roomOffset..<min(rankCatalogue.len,roomOffset+5):
+      let m = rankCatalogue[i]
+      let y = 207+(i-roomOffset).float*63
+      let fp = m{"fp"}.getStr
+      let over = not busy and hot(87,y,593,58,"rankPick:" & $i)
+      pickerSelection(87,y,593,58,rankFp == fp,over)
+      rawLabel(105,y+36,m{"title"}.getStr.short(40),17,white,heavy,402)
+      let owned = rankLocal(fp) >= 0
+      right(514,y+36,148,if owned: "Installed" elif m{"download"}.getBool: "Downloadable" else: "Local copy only",
+        15,if owned: mint else: dim)
+    rankPager(rankCatalogue.len,5,busy)
+  else:
+    let leaders = rankData["leaders"]
+    if leaders.len == 0: center(91,385,585,"No verified players yet",22,white)
+    for i in 0..<leaders.len:
+      let p = leaders[i]
+      let y = 211+i.float*41
+      let mine = p{"self"}.getBool
+      if mine: glass(88,y,592,40,mint.fade(0.09),15,0)
+      label(104,y+27,"#" & $p{"place"}.getInt,16,dim)
+      rawLabel(159,y+27,p{"name"}.getStr.short(16),17,if mine: mint else: white,heavy,258)
+      right(413,y+27,98,rankedMapCount(p{"maps"}.getInt),15,dim)
+      right(523,y+27,142,points(p{"pp"}.getInt) & " pp",18,mint,heavy)
+    label(101,570,"Best 50 maps   ·   Each successive map counts 95% as much.",15,dim)
+
+proc roomPlayers(live:bool) =
+  label(92,173,if rankData{"private"}.getBool: "Private room" else: "Open room",24,white,heavy)
+  pickerButton(446,141,230,46,"Copy code   " & rankCode.toUpperAscii,"rankCopy")
+  var i = 0
+  for p in rankData["players"]:
+    let y = 204+i.float*46
+    let mine = p{"self"}.getBool
+    if mine: glass(88,y,592,43,white.fade(0.07),16,0)
+    rawLabel(106,y+29,p{"name"}.getStr.short(16),18,if mine: mint else: white,heavy,300)
+    if i == 0: label(424,y+29,"Host",15,dim)
+    let status = if p{"departed"}.getBool: "Left"
+                 elif p{"returned"}.getBool: "In room" elif p{"done"}.getBool: "Results"
+                 elif live: (if rankData{"leftMs"}.getInt>0: "Starting" else: "Playing")
+                 elif p{"ready"}.getBool: "Ready" else: "Waiting"
+    right(482,y+29,178,status,16,if status in ["Ready","In room"]: mint else: dim)
+    inc i
 
 proc rankScreen() =
   let inside = rankCode.len > 0
   let busy = rankOp notin ["","poll"]
   let live = rankData{"live"}.getBool
   let hasList = rankData.hasKey("maps")
+  let owner = rankData{"owner"}.getBool
   icon("logo",80,59,44,white)
   label(115,68,"Ranked",28,white,heavy)
   label(240,66,"PREVIEW",14,mint,heavy)
-  rawLabel(356,65,rankUrl,16,dim,regular,518)
-  button(1044,36,174,46,if inside: "Leave room" else: "Library","back")
-  if not inside:
-    button(880,36,152,46,if hasList: "Refresh" else: "Connect","rankRefresh",true,not busy)
-  glass(60,119,650,477,white.fade(0.055),28)
-  glass(730,119,488,477,white.fade(0.055),28)
-  label(92,170,if inside: "Room  /  " & rankCode else: "Open rooms",27,white,heavy)
-  if inside:
-    var j = 0
-    for p in rankData["players"]:
-      let y = 225+j.float*45
-      rawLabel(93,y,p{"name"}.getStr.short(16),19,white,heavy,330)
-      if j == 0: label(433,y,"Host",15,mint)
-      let ready = p{"ready"}.getBool
-      right(505,y,171,if ready: "Ready" else: "Waiting",17,if ready: mint else: dim)
-      inc j
-  elif not hasList:
-    label(92,235,"Play solo or with up to seven other players.",21,white,heavy)
-    label(92,295,"Choose an approved map installed on your device.",18,dim)
-    label(92,328,"Everyone plays the same revision with standard rules.",18,dim)
-    label(92,405,"Connecting shares your name and a server-specific key.",17,dim)
-    label(92,435,"On completion, the server replays your cursor input",17,dim)
-    label(92,465,"to verify your score and calculate performance points.",17,dim)
-    label(92,543,"A private server is required for this preview.",17,mint)
+  if hasList or inside:
+    let profile = rankData{"profile"}
+    let place = profile{"place"}.getInt
+    rawLabel(372,66,pref.name.short(16),18,white,heavy,198)
+    label(588,66,if place == 0: "Unranked" else: "#" & $place,18,mint,heavy)
+    label(712,66,points(profile{"pp"}.getInt) & " pp",18,white,heavy)
+    label(865,66,rankedMapCount(profile{"maps"}.getInt),16,dim)
+  pickerButton(1044,36,174,46,if inside: "Leave room" else: "Library","back")
+  pickerPanel(60,119,650,477)
+  pickerPanel(730,119,488,477)
+  if inside: roomPlayers(live)
+  elif hasList: browseRanked(busy)
   else:
-    let rooms = rankData["rooms"]
-    if rooms.len == 0:
-      label(92,258,"No open rooms",22,white,heavy)
-      label(92,300,"Create one to start a solo run or invite friends.",18,dim)
-    for i in roomOffset..<min(rooms.len,roomOffset+4):
-      let y = 195+(i-roomOffset).float*82
-      let room = rooms[i]
-      let owned = rankLocal(room{"fp"}.getStr) >= 0
-      glass(81,y,606,72,white.fade(0.05),17)
-      rawLabel(101,y+29,room{"title"}.getStr.short(40),18,white,heavy,419)
-      rawLabel(101,y+54,room{"host"}.getStr.short(16) & "    /    " & $room{"size"}.getInt & " of 8",15,dim,regular,410)
-      button(538,y+12,137,48,if owned: "Join" else: "Map needed","rankJoin:" & $i,false,owned and not busy)
-    if rooms.len > 4:
-      button(86,536,151,41,"Previous","rankRooms:-4",false,roomOffset>0)
-      button(246,536,151,41,"Next","rankRooms:4",false,roomOffset+4<rooms.len)
+    label(92,175,"Join a server",27,white,heavy)
+    label(92,221,"Use a trusted HTTPS server or the local preview.",17,dim)
+    field(92,244,580,rankAddress,"Server address","rankAddress",edit == rankedServerField)
+    pickerButton(92,310,199,50,if busy: "Connecting…" else: "Connect","rankRefresh",true,not busy)
+    pickerButton(310,310,205,50,"Copy player ID","rankPlayerId",false,not busy)
+    label(92,422,"Connecting shares your name and a server-specific key.",17,dim)
+    label(92,453,"On completion, the server replays your cursor input",17,dim)
+    label(92,484,"to verify your score and calculate performance points.",17,dim)
+    label(92,553,"Your local songs stay private.",17,mint,heavy)
   let index = rankLocal(rankFp)
-  let matched = index >= 0 and index in rankMaps
-  label(761,166,if inside: "ROOM MAP" elif hasList: "APPROVED   /   " & $rankMaps.len & " INSTALLED" else: "LIBRARY SELECTION",15,mint,heavy)
-  rawLabel(761,214,if index < 0: "No map selected" else: songs[index].mainTitle.short(36),25,white,heavy,425)
-  if inside:
-    label(761,263,if live: "Starting round…" else: "Standard rules   ·   No pauses or retries",17,dim)
-  elif hasList and matched:
-    button(760,234,96,44,"Previous","rankMap:-1",false,not busy and rankMaps.len>1)
-    button(865,234,96,44,"Next","rankMap:1",false,not busy and rankMaps.len>1)
-    button(974,234,212,44,"Create room","rankCreate",true,not busy)
-  elif hasList:
-    label(761,263,"No installed maps match this server.",18,dim)
-    label(761,326,"APPROVED MAPS",15,dim,heavy)
-    for i in 0..<min(6,rankData["maps"].len):
-      rawLabel(761,365+i.float*34,rankData["maps"][i]{"title"}.getStr.short(42),17,white,regular,419)
+  let item = mapIndex(rankFp)
+  let owned = index >= 0 and item >= 0
+  let offered = item >= 0 and rankCatalogue[item]{"download"}.getBool
+  label(761,166,if inside: "ROOM MAP" elif hasList: "APPROVED MAP" else: "LIBRARY SELECTION",15,mint,heavy)
+  let title = if index >= 0: songs[index].mainTitle elif item >= 0: rankCatalogue[item]{"title"}.getStr else: "No map selected"
+  rawLabel(761,211,title.short(36),25,white,heavy,425)
+  if not inside and not hasList:
+    label(761,271,"Solo or up to eight players",21,white,heavy)
+    label(761,312,"Choose a map, invite friends and ready up.",17,dim)
+    label(761,345,"All players use the same standard rules.",17,dim)
+    label(761,443,"Map downloads are optional. Both the chart",17,dim)
+    label(761,475,"and audio must match the approved files.",17,dim)
   else:
-    label(761,263,"Connect to check map approval.",18,dim)
-  if inside or matched:
-    label(761,326,"BEST PERFORMANCES",15,dim,heavy)
-    rankBoard(761,365,423)
-  if inside and not live:
-    button(761,530,201,45,if rankData{"ready"}.getBool: "Unready" else: "Ready","rankReady",true,not busy)
-    if rankData{"owner"}.getBool:
-      button(973,530,212,45,"Start","rankStart",false,not busy and rankPrepared and rankAllReady())
-  let status = if rankMessage != "": rankMessage elif busy: "Connecting…" elif inside: "Hold Esc to abandon a run. Only completed runs are submitted." else: "Each player needs the same chart and audio files."
+    if live:
+      let left = rankData{"leftMs"}.getInt
+      label(761,263,if left > 0: "Starting in " & $((left+999) div 1000) & "…" else: "Waiting for the round to finish",17,mint)
+    else:
+      if not inside or owner:
+        pickerButton(761,232,64,43,"←","rankMap:-1",false,not busy and rankCatalogue.len>1)
+        pickerButton(836,232,64,43,"→","rankMap:1",false,not busy and rankCatalogue.len>1)
+      if owned:
+        right(904,260,280,"Installed   ·   " & rankFp[0..7],16,dim)
+      elif offered:
+        pickerButton(938,232,249,43,"Download map","rankDownload",false,not busy)
+      else: right(904,260,280,"Matching local copy required",15,dim)
+    label(761,317,"BEST PERFORMANCES",15,dim,heavy)
+    rankBoard(761,352,423)
+    if not inside:
+      pickerButton(761,530,181,45,if rankPrivate: "Private room" else: "Open room","rankPrivate",false,not busy)
+      pickerButton(953,530,234,45,"Create room","rankCreate",true,not busy and owned)
+    elif not live:
+      pickerButton(761,530,201,45,if rankData{"ready"}.getBool: "Unready" else: "Ready","rankReady",true,not busy and owned)
+      if owner: pickerButton(973,530,212,45,"Start","rankStart",false,not busy and rankPrepared and rankAllReady())
+    elif not rankPrepared and not rankData{"returned"}.getBool:
+      pickerButton(761,530,424,45,"Return to room","rankReturn",true,not busy and rankData{"leftMs"}.getInt <= 0)
+  let status = if rankOp == "download": "Downloading and verifying   ·   " & (lobbyReceived().float/1048576).fmt(1) & " MiB"
+               elif rankMessage != "": rankMessage elif busy: "Connecting…"
+               elif inside: "Standard rules   ·   R to leave a run   ·   Only completed passes are submitted"
+               elif hasList: rankUrl
+               else: "Private preview   ·   No public matchmaking service"
   rawLabel(65,657,status,18,if rankMessage == "": dim else: peach,regular,1120)

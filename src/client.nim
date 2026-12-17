@@ -10,7 +10,8 @@ import importer, migration, catalog, worlds, prepare, mapshare
 type
   LoadMode = enum idleLoad, soloLoad, queueLoad, tapeLoad, duelLoad, previewLoad, rankLoad
   Page = enum libraryPage, duelPage, tapesPage, configPage, catalogPage, playing, paused, results, importPage, rankPage
-  Field = enum inactive, searchField, ipField, nameField, tintField, settingField, catalogField
+  Field = enum inactive, searchField, ipField, nameField, tintField, settingField, catalogField,
+    rankedServerField, roomCodeField
 
   Flash = tuple[x,y,born:float, hit:bool]
   Summary = object

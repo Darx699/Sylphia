@@ -1,0 +1,45 @@
+SYLPHIA   /   PRIVATE LOBBY SERVER   /   0.7.1   /   WINDOWS x64
+
+Extract this archive into a writable folder. Open PowerShell there.
+The server starts only after you approve at least one map. No music,
+player identities or scores are included.
+
+1. Place your maps in maps\. Keep each chart with its matching audio.
+   For example, maps\Test.txt and maps\Test.wav.
+2. Run .\SylphiaLobby.exe --list
+   Copy the 64-character hashes for the revisions you have reviewed into
+   approved.txt, one per line. You may keep the comments after #.
+3. By default players must already own the files. If you have permission
+   to distribute BOTH chart and audio, also put that hash in share.txt
+   to enable the download button. Clients verify the received files.
+4. To restrict access, create players.txt, one player ID per line.
+   Have testers enter the exact server address and choose Copy player ID
+   before connecting. Never request a key file. An empty players.txt
+   denies all players. Without the file anyone who can reach the service
+   can play or download shared maps. Private rooms are unlisted.
+5. Run .\SylphiaLobby.exe and leave the window open. On the same PC,
+   open Ranked in Sylphia and connect to http://127.0.0.1:38472
+   Choose a map, create a room, ready up and start. Ctrl+C stops hosting.
+
+Restart to reload approvals, sharing or players. Keep the scores\ folder
+when upgrading. Back it up while stopped. Revoking a map removes it from
+standings on restart and keeps its records on disk. Save config files as
+ASCII or UTF-8 without a BOM. Limits are 256 approved charts, 32 rooms,
+eight players per room and 1,000 best performances per chart.
+
+PRIVATE REMOTE TESTING
+
+Keep the server on loopback behind an HTTPS reverse proxy. Restrict
+access with players.txt and network access controls. Forward POST /v2
+without redirects. Allow 6,004,096 bytes per request and sufficient
+response bandwidth for map downloads. Apply timeouts and per-client rate
+limits. Never log request bodies. They contain private player keys.
+Do not expose the HTTP listener directly or serve the data directory.
+
+SYLPHIA_DATA selects an alternative data folder. SERVER_PORT changes the
+listener port. SYLPHIA_BIND selects the local address. Non-loopback
+binding requires players.txt and a private network.
+
+This is an experimental scoring service for trusted groups. Identities
+are tied to local keys. The server verifies input consistency and scores
+but cannot establish that a human generated a run.

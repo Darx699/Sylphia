@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Preview)
+param([Parameter(Mandatory)][string]$Preview, [switch]$Render)
 $ErrorActionPreference='Stop'
 $Preview = (Resolve-Path -LiteralPath $Preview).Path
 $server = "$Preview\Server\SylphiaLobby.exe"
@@ -15,28 +15,41 @@ try {
     $env:SERVER_PORT = '38472'
     $env:SYLPHIA_BIND = '127.0.0.1'
     $env:APPDATA = "$testDir\testdata"
-    New-Item -ItemType Directory -Force -Path "$testDir\songs","$testDir\maps",$env:APPDATA | Out-Null
-    Copy-Item -Path "$Preview\Sylphia-Windows-v0.7.0\Sylphia.*" -Destination $testDir
-    Copy-Item -LiteralPath "$PSScriptRoot\..\launch\sfx\new_best.wav" -Destination "$testDir\songs\fixture.wav"
-    'fixture,1|1|250,1|1|375,1|1|500,1|1|600' | Set-Content -NoNewline -Encoding ascii "$testDir\songs\fixture.txt"
-    Copy-Item -Path "$testDir\songs\*" -Destination "$testDir\maps"
+    New-Item -ItemType Directory -Force -Path "$testDir\host\songs","$testDir\guest","$testDir\maps",$env:APPDATA | Out-Null
+    foreach($role in @('host','guest')) {
+        Copy-Item -Path "$Preview\Sylphia-Ranked-Windows-v0.7.1\Sylphia.*" -Destination "$testDir\$role"
+    }
+    foreach($map in @('First','Second')) {
+        Copy-Item -LiteralPath "$PSScriptRoot\..\launch\sfx\new_best.wav" -Destination "$testDir\maps\$map.wav"
+        $notes = if($map -eq 'First'){'1|1|250,1|1|375,1|1|500,1|1|600'}else{'1|1|150,1|1|230,1|1|310,1|1|390,1|1|470'}
+        "Preview - $map,$notes" | Set-Content -NoNewline -Encoding ascii "$testDir\maps\$map.txt"
+    }
+    Copy-Item -Path "$testDir\maps\*" -Destination "$testDir\host\songs"
     & $server --list | Set-Content -Encoding ascii "$testDir\approved.txt"
+    Copy-Item -LiteralPath "$testDir\approved.txt" -Destination "$testDir\share.txt"
     $service = Start-Process -FilePath $server -WorkingDirectory $testDir -RedirectStandardOutput "$testDir\lobby.log" -RedirectStandardError "$testDir\lobby.err" -WindowStyle Hidden -PassThru
     Start-Sleep -Milliseconds 400
     if ($service.HasExited) { throw "Local port unavailable or server failed. Check $testDir\lobby.err" }
     foreach($role in @('host','guest')) {
-        $players += Start-Process -FilePath "$testDir\Sylphia.exe" -WorkingDirectory $testDir -ArgumentList '--headless','--audio-driver','Dummy','--quit-after','5000','--','--verify',"--rank-$role" -RedirectStandardOutput "$testDir\$role.log" -RedirectStandardError "$testDir\$role.err" -WindowStyle Hidden -PassThru
+        $display = if ($Render -and $role -eq 'host') {'--windowed','--resolution','1280x720'} else {'--headless'}
+        $arguments = @($display) + @('--audio-driver','Dummy','--quit-after','35000','--','--verify',"--rank-$role")
+        $players += Start-Process -FilePath "$testDir\$role\Sylphia.exe" -WorkingDirectory "$testDir\$role" -ArgumentList $arguments -RedirectStandardOutput "$testDir\$role.log" -RedirectStandardError "$testDir\$role.err" -WindowStyle Hidden -PassThru
     }
-    foreach ($p in $players) { $p.WaitForExit(45000) | Out-Null }
+    foreach ($p in $players) { $p.WaitForExit(55000) | Out-Null }
     Get-Content "$testDir\host.err","$testDir\guest.err","$testDir\lobby.err" | Select-Object -Last 12
     foreach($role in @('host','guest')) {
         $log = Get-Content "$testDir\$role.log"
         $log | Select-String 'READY|LIBRARY|PLAY|QA|RESULT|EXIT|Sylphia:'
-        if (!($log -match 'QA RANK verified=true score=[1-9]\d* pp=[1-9]')) { throw "$role verification failed" }
+        if (@($log -match 'QA RANK verified=true score=[1-9]\d* pp=[1-9]').Count -ne 2 -or !($log -match 'maps=2$') -or !($log -match 'QA RANK standings=2')) { throw "$role verification failed" }
+        if ($role -eq 'guest' -and @($log -match 'QA RANK fetching').Count -ne 2) {throw 'Expected two downloads'}
     }
-    $board = Get-Content "$testDir\scores\*.json" -Raw | ConvertFrom-Json
-    if ($board.Count -ne 2 -or 'Guest' -notin $board.name -or 'Host' -notin $board.name) {throw 'Expected two verified players'}
-    $board | Select-Object name,score,pp
+    $files = @(Get-ChildItem "$testDir\scores\*.json")
+    if ($files.Count -ne 2) {throw 'Expected two map boards'}
+    foreach ($file in $files) {
+        $board = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        if ($board.Count -ne 2 -or 'Guest' -notin $board.name -or 'Host' -notin $board.name) {throw 'Expected two verified players'}
+        $board | Select-Object name,score,pp
+    }
 } finally {
     foreach ($p in $players) { if (!$p.HasExited) { $p.Kill() } }
     if ($service -and !$service.HasExited) { $service.Kill() }

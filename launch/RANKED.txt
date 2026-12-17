@@ -1,0 +1,43 @@
+SYLPHIA   /   RANKED PREVIEW   /   0.7.1   /   WINDOWS x64
+
+Extract this preview into its own folder and launch Sylphia.exe.
+It shares your Sylphia library, profiles and local scores. It contains no
+songs and does not publish to the itch.io update channel.
+
+PLAY
+
+Open Ranked in the library. Use the default address to try a lobby server
+running on this computer, or paste a trusted HTTPS server origin. Click
+Connect. There is no official public server in this preview.
+If the host restricts access, enter their exact server address and use
+Copy player ID. Give the host the copied ID only. Never send a key file.
+
+Browse Approved maps. Download map appears only for authorized downloads.
+For other maps, import an exact copy of the listed chart and audio first.
+Use the room type switch to choose Open room or Private room, then Create
+room. A private room is hidden from the browser. Use Copy code to invite
+players on the same server. Paste the six-character code and click Join.
+
+Ready loads and checks the chart and music. The host can start alone or
+with up to seven guests. Use the arrows between rounds to change maps.
+Everyone must ready up again. Standard rules apply with no pause, practice
+or speed modifiers. Audio offset must be between -250 and +250 ms.
+R abandons the run. Space skips the outro after the final judgment.
+
+Return to room stays with the group. When all players have returned or
+left, the host can pick another chart or play the same one again.
+Open Standings to see the highest overall PP totals on this server.
+
+PRIVACY
+
+Connecting sends a server-specific secret key and your display name.
+Each completed pass sends a timestamped cursor trace so the server can
+recalculate your score. A server can observe your IP address. Connect only
+to servers you trust. Your name and verified results can appear on that
+server's leaderboards. Keep ranked-*.key files in %APPDATA%\Sylphia private.
+Switching local profiles does not create another ranked identity.
+An optional ranked_url.txt in that folder sets a default server origin.
+
+PP and identity are experimental. A room code hides an unlisted game
+from the browser and is not an account password. Do not rely on this
+preview for official competitions or submit sensitive information.

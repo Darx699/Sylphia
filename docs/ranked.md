@@ -1,18 +1,32 @@
-# Ranked replay verification
+# Ranked preview 0.7.1
 
-Ranked is a private prototype. The public 0.6.1 build disables the room entry point and polling. Direct duels remain separate.
+The public 0.6.3 build keeps ranked rooms and polling disabled. Direct duels are separate. See [the player guide](../launch/RANKED.txt) and [the server guide](../launch/SERVER.txt) for setup.
 
-In development builds, add `-d:rankedPreview` to the Nim client build. Select Ranked and Connect. Use an installed approved map to create a room, or join an open room. Press Ready to revalidate and load the map. The host can start with one to eight ready players. Standard rules apply. Audio offset is limited to ±250 ms. The server verifies each completed run before displaying its provisional PP. The result screen switches between chart bests and room scores.
+## Build and run
 
-The Windows prototype defaults to loopback. A private test deployment can specify a trusted HTTPS origin in `%APPDATA%\Sylphia\ranked_url.txt` without a path. Clients send a server-specific secret installation key, display name, approved map hash and cursor timings and positions for submitted runs. Keep the key files private. No accounts or shared hosting are configured. The local two-client check is in `tests/ranked-clients.ps1`.
+From PowerShell in this checkout, supply the Redot editor and a fresh destination.
 
-## Local development
+```powershell
+.\package-ranked.ps1 -Redot $env:REDOT -Destination .\build\preview
+.\tests\ranked-clients.ps1 -Preview .\build\preview -Render
+python tests/test_lobby.py .\build\preview\Server\SylphiaLobby.exe
+```
 
-Build with `nim c -d:release --out:.cache/lobby.exe src/lobbyserver.nim`. Run `python tests/test_lobby.py .cache/lobby.exe` to exercise a private two-player room with temporary, synthetic map data. The test starts its own loopback server and requires no account.
+The client uses `-d:rankedPreview`. The two-client check runs an isolated loopback server and temporary synthetic charts. A guest with an empty library must download and verify both maps, play two rounds with the host and finish with matching totals. The Python check exercises access control, private rooms, ticket reuse, host transfer and persisted standings. For server-only development use `nim c -d:release --out:./lobby src/lobbyserver.nim`.
 
-For manual development, set `SYLPHIA_DATA` to a separate directory and put maps you are authorized to host under `maps` there. Run the server with `--list` to see the SHA-256 fingerprints. Review the list and save only selected entries in `approved.txt`, one hash per line. Comments can follow a #. Start without arguments. The server recomputes the list on startup, refuses changed revisions and stores the best verified performance per player per approved chart in `scores`. It never accepts a map upload from a player.
+## Protocol
 
-POST to `http://127.0.0.1:38472/v1` using one JSON line and a newline, followed by binary input only for submit. Send `v` as `sylphia-16-v1`, a display `name`, a private random 64-hex-character `key`, the chosen `fp` and room `code` when applicable. The `op` values are browse, create, join, ready, unready, start, poll, submit and leave. Only the host can start. Up to eight players receive a five-second countdown and separate one-use tickets. Each 12-byte input record stores three signed little-endian 32-bit integers. Add 5,000,000 to the chart timestamp in microseconds and multiply each cursor coordinate by 1,000,000 before rounding. See `src/lobbywire.nim`.
+Clients connect explicitly to a trusted HTTPS origin or the loopback server. A player ID is the SHA-256 digest of the ASCII secret key for that exact origin. The optional players.txt list contains IDs only. Profiles on an installation share that identity.
+
+POST to `/v2` with one JSON line and a newline, followed by binary input only for submit. Send `v` as `sylphia-16-v2`, a display `name`, a private random 64-hex-character `key`, the chosen `fp` and room `code` when applicable. Supported operations are browse, download, create, join, select, ready, unready, start, poll, submit, return and leave. Download replies use a SYLMAP2 line followed by a chart and audio package. A separate share.txt grants download permission for a subset of approved hashes. Clients cannot upload maps.
+
+Map selections and rematches advance the room revision. Actions such as ready, start and submit must match both fingerprint and revision. Only the host can select and start. All players must be ready. Up to eight players receive a five-second countdown and separate one-use tickets. Clients poll during play. A player who has been absent for 90 seconds loses their seat. Completed results stay visible until the room resets.
+
+Each 12-byte input record stores three signed little-endian 32-bit integers. Add 5,000,000 to the chart timestamp in microseconds and multiply each cursor coordinate by 1,000,000 before rounding. See `src/lobbywire.nim`.
+
+## Standings
+
+Each map retains up to 1,000 personal bests ordered first by PP and then score. Overall standings count nonzero bests from currently approved revisions only. Sort descending and sum the top 50 with weights 1, 0.95, 0.95² and so on, then round once. Equal totals share a rank. The server rebuilds standings from saved map results after startup or an improvement. The UI displays the top eight overall and the current player's rank, plus the top five per chart.
 
 ## Deployment limits
 

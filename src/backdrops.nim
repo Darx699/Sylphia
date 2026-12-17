@@ -153,7 +153,7 @@ proc checkCover() =
     receiveJacket()
   let t = clamp((time-transitionStart)/0.16, 0.0, 1.0)
   material.call("set_shader_parameter", "blend_amount", t*t*(3-2*t))
-  let frosted = page == libraryPage and popover == "mods"
+  let frosted = (page == libraryPage and popover == "mods") or (page == results and isRanked)
   material.call("set_shader_parameter", "frosted", frosted)
   material.call("set_shader_parameter", "detail", if frosted: 0.27 elif page == libraryPage: 1.0 elif page == results and
       not isDuel: 0.84 elif playingTrack: 0.23 else: 0.11)

@@ -1,9 +1,11 @@
-## SYL/1. Binary trajectory after a single line of JSON. No client judgments.
+## SYL/2. Binary trajectory after a single line of JSON. No client judgments.
 import std/[sysrand,strutils,math]
 import ./ranked
 
 const
-  lobbyVersion* = "sylphia-16-v1"
+  lobbyVersion* = "sylphia-16-v2"
+  lobbyPath* = "/v2"
+  mapPrefix* = "SYLMAP2\n"
   lobbyBodyLimit* = 4096 + MaxRankSamples*12
   localLobby* = "http://127.0.0.1:38472"
 

@@ -541,7 +541,7 @@ proc verify(n: Gd) =
         echo "QA QUEUE maps=", total.maps, " score=", total.score, " hits=", total.hits, " misses=", total.misses
         quitSoon = true
     return
-  if time > 32:
+  if time > (if "--rank-host" in args or "--rank-guest" in args: 50 else: 32):
     echo "QA TIMEOUT ", qaStep
     quitSoon = true
     return
@@ -562,18 +562,51 @@ proc verify(n: Gd) =
           action("rankRefresh")
         return
       inc qaStep
-    elif qaStep == 2 and rankCode != "":
-      action("rankReady")
-      inc qaStep
-    elif qaStep == 3 and host and rankData["players"].len == 2 and rankAllReady():
+    elif rankMessage.len > 0:
+      echo "QA RANK ERROR ",rankMessage
+      quitSoon = true
+    elif qaStep in [2,6] and rankCode != "":
+      if qaStep == 6 and rankData{"revision"}.getInt < 3: return
+      if rankLocal(rankFp) < 0:
+        echo "QA RANK fetching ",rankFp
+        action("rankDownload")
+      else:
+        action("rankReady")
+        qaTime = -1
+        inc qaStep
+    elif qaStep in [3,7] and host and rankData["players"].len == 2 and rankAllReady():
+      if qaTime < 0: qaTime = time
+      if not headless and time-qaTime < 0.4: return
+      snapshot(n,"room")
       action("rankStart")
       inc qaStep
     elif page == results:
-      echo "QA RANK verified=",rankVerified," score=",game.score," pp=",rankData{"pp"}.getInt," message=",rankMessage
-      action("leave")
-      quitSoon = true
-    elif rankMessage.len > 0:
-      echo "QA RANK ERROR ",rankMessage
+      if not headless and screenFrame < 6: return
+      echo "QA RANK verified=",rankVerified," score=",game.score," pp=",rankData{"pp"}.getInt,
+        " overall=",rankData{"profile","pp"}.getInt," maps=",rankData{"profile","maps"}.getInt
+      snapshot(n,"ranked-results")
+      if qaStep < 5:
+        action("rankAgain")
+        qaStep = 5
+      else:
+        action("leave")
+        qaStep = 9
+    elif qaStep == 5 and not rankData{"live"}.getBool:
+      if host: action("rankMap:1")
+      qaTime = time
+      inc qaStep
+    elif qaStep == 9 and rankData.hasKey("leaders"):
+      if rankData["leaders"].len < 2:
+        if time > qaTime+1:
+          action("rankRefresh")
+          qaTime = time
+      else:
+        action("rankTab:2")
+        qaTime = time
+        inc qaStep
+    elif qaStep == 10 and time-qaTime > 0.45:
+      snapshot(n,"standings")
+      echo "QA RANK standings=",rankData["leaders"].len
       quitSoon = true
     return
   if "--host-test" in args or "--guest-test" in args:
