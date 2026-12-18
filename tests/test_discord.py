@@ -63,7 +63,7 @@ def run(binary, root):
         data = dict(key=key, v="sylphia-16-v2", op=op, name="untrusted", **fields)
         return json.loads(request("/v2", data=json.dumps(data).encode()+b"\n"+tail)[2])
 
-    def login(key):
+    def login(key, remember=False):
         nonlocal challenge
         proof = secrets.token_hex(32)
         status, headers, _ = request("/auth/discord/start?challenge=" + digest(proof))
@@ -83,7 +83,7 @@ def run(binary, root):
         assert request(callback, cookie)[0] == 400
         pin = re.search(r"<code>([0-9a-f]{12})</code>", html)[1]
         assert "error" in post(key, "discordLogin", pin=pin, proof="0"*64)
-        reply = post(key, "discordLogin", pin=pin, proof=proof)
+        reply = post(key, "discordLogin", pin=pin, proof=proof, remember=remember)
         assert "error" in post(key, "discordLogin", pin=pin, proof=proof)
         assert reply["name"] == ("Test Player" if phase >= 4 else "verified") and "fake-token" not in str(reply)
         return reply
@@ -94,6 +94,12 @@ def run(binary, root):
                    SYLPHIA_DISCORD_PORT=str(adapter.server_address[1]),
                    SYLPHIA_DISCORD_SECRET=adapter.secret)
         for phase in range(6 if len(sys.argv) > 2 else 5):
+            saved = root / "discord-sessions" / (digest(other)+".json")
+            if phase == 2:
+                # The previous login expired while the server was offline.
+                record = json.loads(saved.read_text())
+                record["expires"] = int(time.time()) - 1
+                saved.write_text(json.dumps(record))
             if phase == 3:
                 # Exercise a signed-in player who has never been on the allowlist.
                 uid = "323456789012345678"
@@ -133,7 +139,12 @@ def run(binary, root):
                     assert not login(device)["canLink"]
                     uid = "123456789012345678"
                 elif phase < 3:
-                    user = login(other)
+                    if phase == 1:
+                        assert "Session expired" in post(other,"discordResume",session=account["session"])["error"]
+                    else:
+                        assert "Session expired" in post(other,"discordResume",session=user["session"])["error"]
+                        assert not saved.exists()
+                    user = login(other,remember=True)
                     assert user["linked"] and user["id"] == digest(device)
                     assert user["approved"] == (phase == 1)
                     error = post(other, session=user["session"])["error"]
@@ -142,7 +153,14 @@ def run(binary, root):
                 else:
                     assert "Sign in" in post(device)["error"]
                     assert "Sign in" in post(other, "create", fp=fp)["error"]
-                    player = login(other)
+                    if phase == 4:
+                        assert "Session expired" in post(device,"discordResume",session=token)["error"]
+                        player = post(other,"discordResume",session=token)
+                        assert player["session"] == token
+                    else:
+                        if phase == 5:
+                            assert "Session expired" in post(other,"discordResume",session=token)["error"]
+                        player = login(other,remember=True)
                     assert player["approved"] and not player["canLink"]
                     token = player["session"]
                     def send(op, **fields):
@@ -157,12 +175,22 @@ def run(binary, root):
                         assert send("solo",fp=maps[-1]["fp"])["ticket"]
                         print("PASS authenticated legacy catalogue",len(maps),"revisions")
                         continue
-                    assert send("browse")["maps"] == [dict(fp=fp,title="Fixture",download=False)]
+                    fixture, = send("browse")["maps"]
+                    assert fixture["fp"] == fp and fixture["title"] == "Fixture" and not fixture["download"]
+                    assert fixture["basePP"] >= 1 and fixture["seconds"] == 0
                     if phase == 4:
                         assert player["name"] == "Test Player" and player["avatar"] == avatar.decode()
                         assert send("browse")["profile"]["pp"] > 0
                         assert send("setAvatar")["avatar"] == ""
+                        assert send("discordLogout")["signedOut"]
+                        assert not saved.exists()
+                        assert "Session expired" in send("discordResume")["error"]
+                        print("PASS remembered sessions, device binding, expiry, logout and profile recovery")
                         continue
+                    entry = json.loads(saved.read_text())
+                    assert entry["digest"] == digest(token)
+                    assert token not in saved.read_text() and other not in saved.read_text()
+                    assert abs(entry["expires"]-time.time()-30*86400) < 10
                     assert "error" in send("setAvatar",tail=b"garbage")
                     assert send("setAvatar",tail=avatar)["avatar"] == avatar.decode()
                     assert "error" in send("download",fp=fp)

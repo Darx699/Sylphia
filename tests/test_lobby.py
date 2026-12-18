@@ -69,8 +69,18 @@ def run(binary, root):
         assert post(0, "download").endswith((maps / "check.wav").read_bytes())
         assert "error" in post(0, "download", fp=fp2)
         assert "error" in post(0, "download", fp="0" * 64)
+        mods = ("hitw_us:55000;hbox:1.14;speed:1.25;speedwin:1;hr:1;energy:0;"
+                "noregen:0;nofail:0;sd:0;legacy:0;mx:1;my:0;scoring:3")
+        for bad in (mods.replace("1.14","2.0"),mods.replace("55000","80000"),mods+";sd:1"):
+            assert "error" in post(0,"solo",rules=bad)
+        code = post(0,"create",rules=mods)["code"]
+        assert "error" in post(1,"join")
+        assert post(1,"join",rules=mods)["rules"] == mods
+        assert "error" in post(1,"ready")
+        assert post(1,"ready",rules=mods)["ready"]
+        assert post(1,"leave")["left"] and post(0,"leave")["left"]
         code = post(0, "create", private=True)["code"]
-        assert not post(1, "browse")["rooms"]
+        assert not any(room["code"] == code for room in post(1, "browse")["rooms"])
         assert post(0, "browse")["membership"] == {"code": code, "fp": fp}
         assert "membership" not in post(1, "browse")
         assert "error" in post(1, "join", fp="0" * 64)
@@ -87,6 +97,7 @@ def run(binary, root):
         assert post(1, "ready")["ready"]
         host = post(0, "start")
         guest = post(1, "poll")
+        assert post(1,"poll",playing=True) == {"code":code,"revision":revision,"alive":True}
         assert guest["live"] and guest["ticket"] != host["ticket"]
         time.sleep(host["leftMs"] / 1000 + 0.32)
         trace = b"".join(struct.pack("<iii", 5000000 + t, 1000000, 1000000)
@@ -123,6 +134,15 @@ def run(binary, root):
         service.terminate()
         service.wait(timeout=5)
 
+    # Simulate the upgrade with an inflated v1 best. Preserve its exact bytes.
+    board_file = root/"scores"/(fp+".json")
+    previous = json.loads(board_file.read_text())
+    for row in previous:
+        assert row.pop("ppVersion") == 2
+        row.pop("rules")
+        row["pp"] = 792
+    before = json.dumps(previous).encode()
+    board_file.write_bytes(before)
     (root / "players.txt").write_text(hashlib.sha256(keys[0].encode("ascii")).hexdigest(), encoding="ascii")
     env["SYLPHIA_ALLOW_EMPTY"] = "1"
     for approved, expected in [(listed, accepted["pp"]), (fp2.encode(), 0), (b"", None)]:
@@ -139,9 +159,13 @@ def run(binary, root):
                         conn.request("GET", "/healthz")
                         health = json.loads(conn.getresponse().read())
                         conn.close()
-                        assert health == {"protocol":"sylphia-16-v2","maps":0,"restricted":True}
+                        assert health == {"protocol":"sylphia-16-v2","maps":0,"restricted":True,"ppVersion":2,"rankedMods":True}
                     else:
                         assert reply["profile"]["pp"] == expected
+                        assert (root/"scores-before-pp2"/board_file.name).read_bytes() == before
+                        converted = json.loads(board_file.read_text())
+                        assert converted[0]["ppVersion"] == 2 and converted[0]["pp"] == accepted["pp"]
+                        assert converted[0]["trace"] == previous[0]["trace"]
                     assert "Not approved" in post(1, "browse")["error"]
                     assert "Not approved" in post(1, "download")["error"]
                     break

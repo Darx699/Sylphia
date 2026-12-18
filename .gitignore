@@ -4,6 +4,8 @@
 /launch/songs/
 /launch/render.nim
 /scores/
+/discord-sessions/
+/scores-before-pp2/
 /approved.txt
 /build/
 /bin/*.dll
@@ -15,3 +17,4 @@
 *.pck
 *.bak
 *.tmp
+__pycache__/

@@ -15,6 +15,21 @@ func follow(chart: Chart): seq[RankSample] =
     result.add sample(n.timeUs, n.x, n.y)
 
 suite "Ranked verification":
+  test "modded verification uses the room's mirrored notes and wall time":
+    let chart = sequence(12, 125_000, true)
+    var mods = defaultRules()
+    mods.speed = 1.25
+    mods.mirrorX = true
+    mods.hardRock = true
+    var trace:seq[RankSample]
+    for n in newSession(chart.notes,mods).notes: trace.add sample(n.timeUs,n.x,n.y)
+    check verifyRun(chart,trace,mods).fullCombo
+    expect ValueError: discard verifyRun(chart,trace)
+    mods.speed = 0.75
+    expect ValueError: discard verifyRun(chart,trace,mods)
+    mods.hitbox = 2.0
+    expect ValueError: discard verifyRun(chart,trace,mods)
+
   test "recompute multiplier thresholds, stars and grade without client outcomes":
     let chart = sequence(160)
     let input = @[sample(-150_000), sample(-50_000)] & chart.follow()
@@ -23,7 +38,7 @@ suite "Ranked verification":
     check result.fullCombo and result.maxCombo == 160 and result.level == 16
     check result.stars == 7 and result.grade == "SS" and result.pauses == 0
     check result.score == 68_750 and result.score == result.perfectScore
-    check result.performancePoints == 367
+    check result.performancePoints == 1 # Holding still never farms movement PP.
     check verifyRun(chart, input).performancePoints == result.performancePoints
 
   test "first sample may follow zero and inclusive cursor and time edges agree with gameplay":
@@ -68,8 +83,10 @@ suite "Ranked verification":
     expect ValueError: discard verifyRun(chart, @[sample(0)])
 
   test "PP rewards faster and larger jumps, reduces missed runs, ignores metadata":
-    let slow = sequence(80, 100_000)
-    let quick = sequence(80, 50_000)
+    var slow = sequence(80, 100_000, true)
+    var quick = sequence(80, 50_000, true)
+    for n in slow.notes.mitems: n.x *= 0.88
+    for n in quick.notes.mitems: n.x *= 0.88
     var jumps = sequence(80, 50_000, true)
     let a = verifyRun(slow, slow.follow())
     let b = verifyRun(quick, quick.follow())
@@ -79,7 +96,7 @@ suite "Ranked verification":
     jumps.song.difficulty = 255
     check verifyRun(jumps, jumps.follow()).performancePoints == c.performancePoints
     var missed = slow.follow()
-    missed[20].x = 0
+    missed[20].x = 1
     let d = verifyRun(slow, missed)
     check d.misses == 1 and d.performancePoints < a.performancePoints
     check newSession(slow.notes).performancePoints == 0
@@ -89,3 +106,68 @@ suite "Ranked verification":
     invalid.pauses = 0
     invalid.rules.legacyScoring = true
     check invalid.performancePoints == 0
+
+  test "stacks, overlapping hitboxes and repeated holds add no movement strain":
+    let still = sequence(1400, 5_000)
+    var overlap = still.notes
+    for i, n in overlap.mpairs: n.x = (i mod 2).float
+    check newSession(overlap).basePerformance == 1.0
+    let chart = sequence(500, 140_000, true)
+    var padded: seq[Note]
+    for note in chart.notes:
+      padded.add note
+      padded.add note
+      padded.add Note(timeUs: note.timeUs + 5_000, x: note.x, y: note.y)
+    check newSession(padded).basePerformance == newSession(chart.notes).basePerformance
+
+  test "speed, hard rock and assists use server rules, mirrors remain neutral":
+    let chart = sequence(400, 100_000, true)
+    let standard = newSession(chart.notes).basePerformance
+    var rules = defaultRules()
+    rules.mirrorX = true
+    rules.mirrorY = true
+    rules.noRegen = true
+    check newSession(chart.notes, rules).basePerformance == standard
+    rules.noRegen = false
+    rules.suddenDeath = true
+    check newSession(chart.notes, rules).basePerformance == standard
+    rules.suddenDeath = false
+    rules.speed = 0.8
+    check newSession(chart.notes, rules).basePerformance < standard
+    rules.speed = 1.25
+    check newSession(chart.notes, rules).basePerformance > standard
+    rules.speed = 1
+    rules.hardRock = true
+    let hr = newSession(chart.notes, rules).basePerformance
+    check hr > standard and hr < standard * 1.13
+    rules.hardRock = false
+    rules.extraEnergy = true
+    check newSession(chart.notes, rules).basePerformance < standard
+    rules.extraEnergy = false
+    rules.noFail = true
+    check newSession(chart.notes, rules).basePerformance < standard
+    rules.windowUs = 99_000
+    check newSession(chart.notes, rules).basePerformance == 0
+
+  test "longer streams, varied directions and accurate runs earn more":
+    let short = sequence(20, 100_000, true)
+    let repeat = sequence(400, 100_000, true)
+    var varied = repeat.notes
+    for i, note in varied.mpairs:
+      note.x = (if i mod 4 in [1,2]: 2.0 else: 0.0)
+      note.y = (if i mod 4 in [2,3]: 2.0 else: 0.0)
+    let simple = newSession(repeat.notes).basePerformance
+    check newSession(short.notes).basePerformance < simple
+    check newSession(varied).basePerformance > simple
+    let game = verifyRun(repeat, repeat.follow())
+    check game.performancePoints == earnedPerformance(simple, 400, 0)
+    check game.performancePoints > earnedPerformance(simple, 399, 1)
+    check earnedPerformance(simple, 399, 1) > earnedPerformance(simple, 380, 20)
+    check earnedPerformance(simple, -1, 0) == 0
+    check earnedPerformance(NaN, 400, 0) == 0
+
+  test "calibration keeps beginner streams below the expert range":
+    let beginner = newSession(sequence(240, 475_000, true).notes)
+    check beginner.basePerformance in 1.0..30.0
+    let expert = newSession(sequence(1200, 60_000, true).notes)
+    check expert.basePerformance in 200.0..500.0

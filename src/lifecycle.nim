@@ -558,6 +558,15 @@ proc verify(n: Gd) =
       if songs.len == 0: quitSoon = true; return
       rankOnlineCatalog = true
       rankApprovedFiles.incl current.fingerprint
+      action("rankedOnly")
+      doAssert matchesIdx.len == 1 and current.fingerprint in rankApprovedFiles
+      action("clear")
+      doAssert matchesIdx.len == 2
+      let ds = singleton("DisplayServer")
+      let mode = ds.call("window_get_mode").integer
+      adjust(40,-1)
+      doAssert ds.call("window_get_mode").integer == mode
+      doAssert stamp(120_000_000,1.5) == "1:20"
     of 1:
       snapshot(n,"library-online")
       action("accountMenu")
@@ -576,6 +585,14 @@ proc verify(n: Gd) =
         return
       snapshot(n,"room-list")
       action("rankTab:1")
+      action("rankAvailability")
+      doAssert rankVisible.len == 2
+      action("rankAvailability")
+      doAssert rankVisible.len == 0
+      action("rankClearFind")
+      action("rankDifficulty")
+      action("rankSort")
+      doAssert rankVisible.len == 2 and rankDifficulty == 1 and rankSort == 1
     of 5:
       snapshot(n,"online-maps")
       let original = rankFp
@@ -584,21 +601,24 @@ proc verify(n: Gd) =
       action("rankMap:-1")
       doAssert rankFp == original and rankOp == "rooms"
       action("back")
+      action("preset:4")
+      action("mod:13")
+      action("dismiss")
     of 6:
       snapshot(n,"library-pp")
-      # Use the same library shortcut as a player. Practice and speed mods
-      # must not silently become ranked runs.
+      # Start a modded run through the same library shortcut as a player.
       pref.practiceMs = 100
       doAssert not autoRanked()
       pref.practiceMs = 0
-      pref.rules.speed = 1.15
+      pref.rules.hitbox = 2.0
       doAssert not autoRanked()
-      pref.rules = defaultRules()
+      pref.rules.hitbox = DefaultHitbox
       doAssert autoRanked()
       key(enterKey,0,false,false)
       doAssert rankSoloMode and loading == rankLoad
     else:
       if page == results:
+        doAssert game.rules.speed == 1.15 and game.rules.mirrorX
         echo "QA SOLO verified=",rankVerified," score=",game.score," pp=",rankData{"pp"}.getInt
         snapshot(n,"solo-results")
         action("leave")
@@ -614,6 +634,9 @@ proc verify(n: Gd) =
     if scanning or frameNo < 9 or loading != idleLoad or rankOp != "": return
     if qaStep == 0:
       pref.name = if host: "Host" else: "Guest"
+      if host:
+        pref.rules.speed = 1.25
+        pref.rules.mirrorY = true
       action("rank")
       action("rankRefresh")
       inc qaStep
@@ -662,6 +685,7 @@ proc verify(n: Gd) =
       inc qaStep
     elif page == results:
       if not headless and screenFrame < 6: return
+      doAssert game.rules.speed == 1.25 and game.rules.mirrorY
       echo "QA RANK verified=",rankVerified," score=",game.score," pp=",rankData{"pp"}.getInt,
         " overall=",rankData{"profile","pp"}.getInt," maps=",rankData{"profile","maps"}.getInt
       snapshot(n,"ranked-results")

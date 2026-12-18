@@ -1,6 +1,6 @@
 ## Browser and game each prove possession of a separate random value.
 ## Only the Bloom launcher enables exchange. Discord tokens never enter the game.
-import std/[asyncdispatch, asyncnet, asynchttpserver, base64, json, os, strutils, tables, uri]
+import std/[asyncdispatch, asyncnet, asynchttpserver, base64, json, os, strutils, tables, times, uri]
 import ./[digest, lobbywire]
 
 const
@@ -8,6 +8,9 @@ const
   discordCallback* = "/auth/discord/callback"
   cookie = "__Host-sylphia="
   appId = "1346947564112707614"
+  sessionLifetime = 30'i64 * 24 * 60 * 60
+  transientLifetime = 12'i64 * 60 * 60
+  maxSessions = 16384
 
 type
   Attempt = object
@@ -16,13 +19,19 @@ type
   Identity* = object
     until:int64
     account*, name*, device*:string
+  SavedSession = object
+    identity:Identity
+    digest:string
+    persisted:bool
   DiscordAuth* = ref object
     port:Port
-    secret, linkFile:string
+    secret, linkFile, sessionDir:string
     pending:Table[string,Attempt]
-    pairs, sessions:Table[string,Identity]
+    pairs:Table[string,Identity]
+    sessions:Table[string,SavedSession]
     links:Table[string,string]
     active:int
+    nextPrune:int64
 
 template checkAuth(ok:bool,msg:string) =
   if not (ok): raise newException(ValueError,msg)
@@ -30,12 +39,51 @@ template checkAuth(ok:bool,msg:string) =
 func validHash(value:string):bool =
   value.len == 64 and value.allCharsInSet(HexDigits)
 
+func sessionFile(a:DiscordAuth, device:string):string =
+  a.sessionDir/(device & ".json")
+
+proc loadSessions(a:DiscordAuth) =
+  # Tokens are never written to disk. One replaceable verifier per installation.
+  # Use UTC seconds for durable expiry, independent of the process's game clock.
+  checkAuth not symlinkExists(a.sessionDir),"Invalid session folder"
+  createDir(a.sessionDir)
+  let now = getTime().toUnix()
+  for path in walkFiles(a.sessionDir/"*.json"):
+    let device = path.splitFile.name
+    if not device.validHash or symlinkExists(path): continue
+    try:
+      if getFileSize(path) notin 1..2048: continue
+      let obj = parseFile(path)
+      let identity = Identity(account:obj{"id"}.getStr,device:device,
+        name:obj{"name"}.getStr,until:obj{"expires"}.getBiggestInt)
+      let digest = obj{"digest"}.getStr
+      if not digest.validHash or not identity.account.validHash or identity.name.len notin 1..64: continue
+      if identity.until <= now:
+        removeFile(path)
+      elif identity.until <= now+sessionLifetime and a.sessions.len < maxSessions:
+        a.sessions[device] = SavedSession(identity:identity,digest:digest,persisted:true)
+    except CatchableError:
+      discard # Corrupt files cannot authenticate a player or prevent startup.
+
+proc pruneSessions(a:DiscordAuth,now:int64) =
+  if a.nextPrune > now: return
+  a.nextPrune = now+60
+  var expired:seq[string]
+  for device,entry in a.sessions:
+    if entry.identity.until <= now: expired.add device
+  for device in expired:
+    if a.sessions[device].persisted:
+      try: removeFile(a.sessionFile(device))
+      except OSError: discard
+    a.sessions.del(device)
+
 proc initDiscord*(root:string):DiscordAuth =
-  result = DiscordAuth(linkFile:root/"discord-links.json")
+  result = DiscordAuth(linkFile:root/"discord-links.json",sessionDir:root/"discord-sessions")
   let secret = getEnv("SYLPHIA_DISCORD_SECRET")
   if not secret.validHash: return
   result.secret = secret
   result.port = Port(parseInt(getEnv("SYLPHIA_DISCORD_PORT")))
+  result.loadSessions()
   if fileExists(result.linkFile):
     let saved = parseFile(result.linkFile)
     checkAuth saved.kind == JObject,"Invalid Discord link file"
@@ -131,24 +179,38 @@ proc browserLogin*(a:DiscordAuth,req:Request,now:int64) {.async.} =
     html = page("Couldn’t sign in","Open Ranked and try again. Use the same browser and allow cookies for sign-in.")
   await req.respond(status,html,headers)
 
-proc redeem*(a:DiscordAuth,proof,pin,device:string,now:int64):string =
+proc signOut*(a:DiscordAuth,device:string) =
+  if device in a.sessions:
+    if a.sessions[device].persisted: removeFile(a.sessionFile(device))
+    a.sessions.del(device)
+
+proc redeem*(a:DiscordAuth,proof,pin,device:string,now:int64,remember=false):string =
   checkAuth a.enabled and proof.validHash and pin.len == 12 and pin.allCharsInSet(HexDigits),"Invalid sign-in"
   let key = sha256Hex(sha256Hex(proof) & pin.toLowerAscii)
-  a.sessions.expire(now)
   checkAuth key in a.pairs and now < a.pairs[key].until,"Code expired or incorrect. Check your code."
-  checkAuth a.sessions.len < 2048,"Try signing in later"
+  let wall = getTime().toUnix()
+  a.pruneSessions(wall)
+  checkAuth device.validHash and (device in a.sessions or a.sessions.len < maxSessions),"Try signing in later"
   var identity = a.pairs[key]
   a.pairs.del(key)
-  identity.until = now+43_200_000
+  identity.until = wall+(if remember: sessionLifetime else: transientLifetime)
   identity.device = device
   result = newKey()
-  a.sessions[result] = identity
+  let entry = SavedSession(identity:identity,digest:sha256Hex(result),persisted:remember)
+  if remember:
+    let path = a.sessionFile(device)
+    let tmp = path & ".tmp"
+    checkAuth not symlinkExists(tmp) and not symlinkExists(path),"Invalid session file"
+    writeFile(tmp,$(%*{"id":identity.account,"name":identity.name,"expires":identity.until,"digest":entry.digest}))
+    moveFile(tmp,path)
+  else: a.signOut(device)
+  a.sessions[device] = entry
 
-proc resolve*(a:DiscordAuth,token,device:string,now:int64):Identity =
-  result = a.sessions.getOrDefault(token)
-  checkAuth result.device == device and result.until > now,"Session expired. Sign in again."
-
-proc signOut*(a:DiscordAuth,token:string) = a.sessions.del(token)
+proc resolve*(a:DiscordAuth,token,device:string):Identity =
+  let entry = a.sessions.getOrDefault(device)
+  checkAuth token.validHash and entry.digest == sha256Hex(token) and
+    entry.identity.until > getTime().toUnix(),"Session expired. Sign in again."
+  result = entry.identity
 
 proc playerId*(a:DiscordAuth,user:Identity):string =
   a.links.getOrDefault(user.account,user.account)

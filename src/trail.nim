@@ -2,6 +2,12 @@
 ## per millisecond and always preserve the newest position, even on 8 kHz mice.
 import std/[math, monotimes]
 
+const
+  # A Line2D creates a rounded join at every submitted point. Bound the
+  # geometry even with a ten-second trail and high polling rates.
+  MaxRibbonPoints* = 2049
+  MaxKnots = 1024
+
 type
   Sample* = tuple[x,y,t: float]
   History* = object
@@ -64,40 +70,55 @@ proc ribbon*(h:var History, now, lifetime, scale:float, detail:int, smart:bool,
   let first = h.at(0)
   let next = h.at(1)
   let k = clamp((cutoff-first.t)/max(1e-9,next.t-first.t),0.0,1.0)
-  output.add (first.x+(next.x-first.x)*k,first.y+(next.y-first.y)*k)
-  var prev = output[0]
-  let stride = max(1,(h.count-1) div max(32,detail*12))
+  let start: Point = (first.x+(next.x-first.x)*k,first.y+(next.y-first.y)*k)
+  let budget = min(MaxKnots,max(32,detail*12))
+  # One extra slot handles the unaligned first segment in the ring.
+  let stride = max(1,(h.count-2) div budget + 1)
+  var knots {.noinit.}: array[MaxKnots+2,int]
+  var segments = 0
+  var last = start
   var i = 0
   while i < h.count-1:
     # Align subsampling with stable ring slots, not the moving cutoff.
     let j = min(i+stride-((h.first+i) mod stride),h.count-1)
     let c = h.at(j)
-    let d = h.at(min(j+stride,h.count-1))
-    let b = output[^1]
-    let dist = hypot(c.x-b.x,c.y-b.y)*scale
-    if dist > 0.3 or j == h.count-1:
-      let steps = clamp(ceil(dist*min(24,detail).float/45.0).int,1,24)
-      for step in 1..steps:
-        let u = step/steps
-        output.add (curve(prev.x,b.x,c.x,d.x,u),curve(prev.y,b.y,c.y,d.y,u))
-      prev = b
+    if hypot(c.x-last.x,c.y-last.y)*scale > 0.3 or j == h.count-1:
+      inc segments
+      knots[segments] = j
+      last = (c.x,c.y)
     i = j
-  if output.len < 2: return
-  if smart:
-    # Trim by arc length. Long flicks must not mask a chain of notes.
-    var remaining = 162.0/scale
-    for j in countdown(output.high,1):
-      let a = output[j]
-      let b = output[j-1]
-      let length = hypot(b.x-a.x,b.y-a.y)
-      if length > remaining:
-        let f = remaining/length
-        output[j-1] = (a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f)
-        if j>1:
-          for idx in j-1..output.high: output[idx-j+1] = output[idx]
-          output.setLen(output.len-j+1)
-        break
-      remaining-=length
+  # Interpolate from the raw head backwards. A smart trail stops as soon
+  # as its 162-pixel arc is complete, skipping all older invisible curves.
+  var remaining = if smart: 162.0/scale else: Inf
+  output.add last
+  block trace:
+    for j in countdown(segments,1):
+      let c = h.at(knots[j])
+      let d = h.at(min(knots[j]+stride,h.count-1))
+      template knot(idx:int): Point =
+        if idx <= 0: start
+        else:
+          let s = h.at(knots[idx])
+          (s.x,s.y)
+      let b = knot(j-1)
+      let prev = knot(j-2)
+      let dist = hypot(c.x-b.x,c.y-b.y)*scale
+      let room = (MaxRibbonPoints-output.len) div j
+      let steps = clamp(ceil(dist*min(24,detail).float/45.0).int,1,min(24,room))
+      for step in countdown(steps-1,0):
+        let u = step/steps
+        let p: Point = (curve(prev.x,b.x,c.x,d.x,u),curve(prev.y,b.y,c.y,d.y,u))
+        if smart:
+          let a = output[^1]
+          let length = hypot(p.x-a.x,p.y-a.y)
+          if length > remaining:
+            let f = remaining/length
+            output.add (a.x+(p.x-a.x)*f,a.y+(p.y-a.y)*f)
+            break trace
+          remaining-=length
+        output.add p
+  for j in 0..<output.len div 2:
+    swap(output[j],output[output.high-j])
   # Keep a steady width between periodic pen/replay samples, then ease out.
   let wait = min(lifetime*0.4,0.018)
   let t = clamp((elapsed-wait)/(lifetime-wait),0.0,1.0)

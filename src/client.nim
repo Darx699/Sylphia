@@ -2,7 +2,7 @@
 ## only this main-thread module owns scene state and the live audio session.
 import std/[algorithm, math, os, random, sequtils, sets, strutils, tables, times]
 from std/unicode import Rune, toUTF8, runeSubStr, runeLen
-import redot, canvas, sound, charts, libraryworker, profile, rhythm, replays, peer, album
+import redot, canvas, sound, charts, libraryworker, profile, rhythm, replays, peer, album, ranked
 import trail, sources, bulk, presence, colorpair
 import updates
 import importer, migration, catalog, worlds, prepare, mapshare
@@ -51,7 +51,7 @@ var
   libraryRevision: int
   matchesIdx: seq[int]
   selected, scroll, sortBy, filterDiff, tab, screenFrame: int
-  onlyFav, scanning, showHelp, confirmDelete: bool
+  onlyFav, onlyRanked, scanning, showHelp, confirmDelete: bool
   popover, hoverHint: string
   updateTag: string
   message, query, nameEntry, tintEntry: string
@@ -112,16 +112,23 @@ proc persist() =
   except CatchableError as e: report("Save failed — " & e.msg)
   saveTimer = 0
 proc dirty() = saveTimer = 0.35
+proc applyMaster() =
+  singleton("AudioServer").call("set_bus_volume_db",0,if pref.master == 0: -80.0 else: 20*log10(pref.master/100))
+proc applyAudio() =
+  if not headless: chooseOutput(pref.audioOutput)
+  applyMaster()
+  outputName = activeDevice()
 proc setMode() =
   layoutDirty = true
   languageId = pref.language
-  if not headless: chooseOutput(pref.audioOutput)
-  singleton("AudioServer").call("set_bus_volume_db",0,if pref.master == 0: -80.0 else: 20*log10(pref.master/100))
-  outputName = activeDevice()
+  applyAudio()
   if headless: return
   let ds = singleton("DisplayServer")
   if "--verify" notin args:
-    ds.call("window_set_mode", if pref.fullscreen: (if pref.borderless: 3 else: 4) else: 0)
+    let active = ds.call("window_get_mode").integer
+    let desired = if pref.fullscreen: (if pref.borderless: 3 else: 4) else: 0
+    if active != desired and (pref.fullscreen or active in [3,4]):
+      ds.call("window_set_mode", desired)
     ds.call("window_set_vsync_mode",ord(pref.vsync))
     singleton("Engine").call("set_max_fps",pref.targetFps)
   canvas.canvas.call("get_viewport").call("set_scaling_3d_scale",pref.renderScale)
@@ -187,11 +194,13 @@ proc keepVisible() =
   let rows = libraryRows()
   if i >= 0: scroll = clamp(scroll, max(0, i-rows+1), i)
   scroll = clamp(scroll, 0, max(0, matchesIdx.len-rows))
+proc isApproved(fp:string):bool
 proc filter() =
   matchesIdx.setLen(0)
   let text = query.toLowerAscii.strip
   for i, s in songs:
     if onlyFav and s.fingerprint notin pref.favorites: continue
+    if onlyRanked and not isApproved(s.fingerprint): continue
     if filterDiff >= 0 and s.difficulty != filterDiff: continue
     if text.len > 0 and text notin (s.title & " " & s.creator & " " & s.id).toLowerAscii: continue
     matchesIdx.add i
@@ -215,6 +224,7 @@ proc clearFilters() =
   query = ""
   filterDiff = -1
   onlyFav = false
+  onlyRanked = false
   scroll = 0
   filter()
 proc choose(i: int) =
@@ -303,7 +313,7 @@ proc prepareNoteAngles()
 proc launch(watch = false, duel = false) =
   outro = false
   practiceLead = 0
-  let rules = if isRanked: defaultRules() elif watch: replay.rules elif duel: lobbyRules() else: pref.rules
+  let rules = if isRanked: rankRules elif watch: replay.rules elif duel: lobbyRules() else: pref.rules
   practice = not isRanked and not duel and not watch and pref.practiceMs > 0
   var startUs = 0'i64
   if practice:
@@ -516,7 +526,8 @@ proc stepGame(dt: float) =
       if t < -300_000:
         game.timeUs = t
         return
-      if t-rankLast < 4167: return
+      let interval = max(int64(ceil(4167*game.rules.speed)),chart.song.durationUs div 490_000)
+      if t-rankLast < interval: return
       rankLast = t
       rankTrace.appendSample(t,cx,cy)
       game.step(t,fixedAim(cx),fixedAim(cy))

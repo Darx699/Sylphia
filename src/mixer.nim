@@ -27,7 +27,7 @@ proc volumeWheel(e:Gd):bool =
   volume(mixerChannel) = level
   case mixerChannel
   of 0:
-    singleton("AudioServer").call("set_bus_volume_db",0,if level == 0: -80.0 else: 20*log10(level/100))
+    applyMaster()
   of 1:
     if not previewing: setGain(level)
   of 2:

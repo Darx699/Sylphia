@@ -130,9 +130,7 @@ proc receiveJacket() =
   covers[key] = next
   if key == coverKey: setAlbum(next,not pref.reduced)
 
-proc checkCover() =
-  let playingTrack = page in {playing, paused, results}
-  let s = if playingTrack: chart.song elif songs.len != 0: current else: Song()
+proc checkTrackCover(s: Song) =
   let allow = pref.online and "--verify" notin args
   if coversOnline != allow:
     coversOnline = allow
@@ -151,6 +149,14 @@ proc checkCover() =
         let id = matchesIdx[i]
         if id != selected: requestJacket(songs[id],1+i-scroll)
     receiveJacket()
+proc checkCover() =
+  # Borrow the active song. A legacy registry may store megabytes of note
+  # text inside the Song, which should never be copied each frame.
+  let playingTrack = page in {playing, paused, results}
+  if playingTrack: checkTrackCover(chart.song)
+  elif songs.len != 0: checkTrackCover(current)
+  else: checkTrackCover(Song())
+  if page == playing and pref.world != 0: return
   let t = clamp((time-transitionStart)/0.16, 0.0, 1.0)
   material.call("set_shader_parameter", "blend_amount", t*t*(3-2*t))
   let frosted = (page == libraryPage and popover == "mods") or (page == results and isRanked)

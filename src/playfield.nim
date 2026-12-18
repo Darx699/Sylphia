@@ -12,9 +12,51 @@ var
   inSong: bool
   noteAngles: seq[float32]
   visibleRings: seq[int]
+  noteRows: seq[array[16,float32]]
+  sparseFrames: int
   tail, taper, ramp: Gd
   ribbonPath: seq[Point]
   vertices: seq[Vec]
+  frameStats: tuple[last, worst, update, worstUpdate: float, frames, slow, stalled,
+    rings, trail, worstRings, worstTrail: int]
+
+proc saveFrameStats() =
+  # Only when the FPS overlay is enabled. No account, machine, cursor or map
+  # identifiers. Replace one summary after play, never write mid-song.
+  if frameStats.frames == 0: return
+  let stats = frameStats
+  reset frameStats
+  let folder = userDir/"logs"
+  let file = folder/"sylphia-frames.txt"
+  try:
+    if symlinkExists(folder) or symlinkExists(file): return
+    createDir(folder)
+    writeFile(file, "Gameplay frame intervals " & $stats.frames &
+      "\nOver 33 ms " & $stats.slow & "\nOver 50 ms " & $stats.stalled &
+      "\nLongest interval (ms) " & stats.worst.fmt(2) &
+      "\nNote and trail CPU time at longest interval (ms) " & stats.worstUpdate.fmt(2) &
+      "\nVisible notes " & $stats.worstRings & "\nTrail vertices " & $stats.worstTrail &
+      "\nViewport " & $int(viewW) & " x " & $int(viewH) & "\n")
+  except CatchableError: discard
+
+proc measureFrame(start: float, rings: int) =
+  if page != playing or outro or game.timeUs < 0 or resumeIn > 0 or practiceLead > 0:
+    frameStats.last = 0
+    return
+  if frameStats.last > 0:
+    let ms = (start-frameStats.last)*1000
+    inc frameStats.frames
+    if ms > 33: inc frameStats.slow
+    if ms > 50: inc frameStats.stalled
+    if ms > frameStats.worst:
+      frameStats.worst = ms
+      frameStats.worstUpdate = frameStats.update
+      frameStats.worstRings = frameStats.rings
+      frameStats.worstTrail = frameStats.trail
+  frameStats.last = start
+  frameStats.update = (tickSeconds()-start)*1000
+  frameStats.rings = rings
+  frameStats.trail = if pref.showCursor and pref.trail and not pref.reduced: ribbonPath.len else: 0
 
 proc initNotes(root: Gd) =
   for i, name in meshFiles:
@@ -69,6 +111,8 @@ proc initNotes(root: Gd) =
   root.call("add_child",tail)
 
 proc freeNotes() =
+  saveFrameStats()
+  reset noteRows
   reset tail
   reset taper
   reset ramp
@@ -135,6 +179,7 @@ proc updateNotes() =
   let live = page in {playing, paused}
   if live != inSong:
     inSong = live
+    if not live: saveFrameStats()
     if live:
       camera.call("set_perspective",cameraAngle(),0.05,220.0)
       tail.call("set", "width_curve", if pref.trailScale: taper else: default(Gd))
@@ -147,8 +192,13 @@ proc updateNotes() =
     let custom = live and pref.world notin [0, 3]
     if custom: backdrop.call("set_texture", art[min(4, pref.world)])
     backdrop.call("set_visible", custom)
+  if not live:
+    if vertices.len > 0:
+      tail.call("hide")
+      vertices.setLen(0)
+    return
+  let start = if pref.showFps: tickSeconds() else: 0.0
   updateRibbon()
-  if not live: return
   if pref.angledNotes and noteAngles.len != game.notes.len: prepareNoteAngles()
   if activeMesh != pref.mesh:
     activeMesh = pref.mesh
@@ -164,9 +214,18 @@ proc updateNotes() =
     visibleRings.add i
     if visibleRings.len >= 8192: break
   let count = visibleRings.len
+  # Avoid keeping a large upload after a dense section. Hysteresis keeps
+  # neighbouring counts from repeatedly reallocating the same MultiMesh.
+  if capacity > 64 and count <= capacity div 4: inc sparseFrames
+  else: sparseFrames = 0
+  if sparseFrames >= 120:
+    while capacity > 64 and count <= capacity div 4: capacity = capacity div 2
+    instances.call("set_instance_count", capacity)
+    sparseFrames = 0
   if count > capacity:
     while capacity < count: capacity*=2
     instances.call("set_instance_count", capacity)
+  noteRows.setLen(capacity)
   let colors = noteColors(pref)
   let spinning = not pref.reduced and (pref.spinX != 0 or pref.spinY != 0 or pref.spinZ != 0)
   var index = 0
@@ -187,14 +246,16 @@ proc updateNotes() =
     color.a = float32(alpha)
     let size = pref.noteScale*0.5*(if pref.spawnEffect and not pref.reduced: min(1.0,visibility*2) else: 1.0)
     let angle = if pref.angledNotes: noteAngles[i].float else: 0.0
-    if angle == 0 and not spinning:
-      instances.call("set_instance_transform",index,transform3(n.x-1,1-n.y,-z,size))
-    else:
-      let k = if spinning: z/pref.approach*PI/180 else: 0.0
-      instances.call("set_instance_transform",index,turned(n.x-1,1-n.y,-z,size,pref.spinX*k,pref.spinY*k,pref.spinZ*k+angle))
-    instances.call("set_instance_color", index, color)
+    let k = if spinning: z/pref.approach*PI/180 else: 0.0
+    let m = noteBasis(size,pref.spinX*k,pref.spinY*k,pref.spinZ*k+angle)
+    noteRows[index] = [m[0],m[1],m[2],(n.x-1).float32,
+                       m[3],m[4],m[5],(1-n.y).float32,
+                       m[6],m[7],m[8],(-z).float32,
+                       color.r,color.g,color.b,color.a]
     inc index
+  if index > 0: instances.call("set_buffer",noteBuffer(noteRows))
   instances.call("set_visible_instance_count", index)
+  if pref.showFps: measureFrame(start,index)
 
 proc replayMods(x,y:float) =
   # Use recorded rules, not the current profile's selected modifiers.
@@ -291,7 +352,8 @@ proc playfield() =
     rawLabel(left,60+dy,chart.song.mainTitle.short(24),25,white,heavy,335)
     if pref.showTimer:
       let speed = if pref.showConfig: "     " & game.rules.speed.fmt(2) & "x" else: ""
-      label(left+1,90+dy,stamp(game.timeUs) & "  /  " & stamp(max(chart.song.durationUs,audioLengthUs)) & speed,16,dim)
+      label(left+1,90+dy,stamp(game.timeUs,game.rules.speed) & "  /  " &
+        stamp(max(chart.song.durationUs,audioLengthUs),game.rules.speed) & speed,16,dim)
       box(left+1,108+dy,200,2,white.fade(0.12))
       box(left+1,108+dy,200*progress(),2,accent)
     elif pref.showConfig: label(left,90+dy,game.rules.speed.fmt(2) & "x",16,dim)

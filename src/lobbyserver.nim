@@ -2,7 +2,7 @@
 import std/[algorithm, asynchttpserver, asyncdispatch, json, monotimes, os, strutils, tables, times, sets]
 from std/unicode import validateUtf8, runeSubStr, runeLen
 import ./legacyranked
-import ./[charts, rhythm, ranked, lobbywire, digest, standings, mapshare, discordauth]
+import ./[charts, rhythm, ranked, lobbywire, digest, standings, mapshare, discordauth, replays]
 
 type
   Player = ref object
@@ -12,6 +12,7 @@ type
     pp, score, gain: int
   Room = ref object
     code, fp: string
+    rules: Rules
     members, departed: seq[Player]
     start, expires, vacantUntil: int64
     revision:int
@@ -71,7 +72,10 @@ proc loadMaps(s:Service, root:string, listing:bool) =
     expect s.maps.len in minimum..8192,"Missing or oversized map catalogue"
     s.catalogue = newJArray()
     for hash,c in s.maps:
-      s.catalogue.add %*{"fp":hash,"title":c.song.title.runeSubStr(0,80),"download":hash in s.shared}
+      let chart = if c.notes.len == 0: legacyChart(root,c.song) else: c
+      let rating = basePerformance(newSession(chart.notes))
+      s.catalogue.add %*{"fp":hash,"title":c.song.title.runeSubStr(0,80),"download":hash in s.shared,
+        "basePP":earnedPerformance(rating,c.song.noteCount,0),"seconds":c.song.durationUs div 1_000_000}
 
 proc profilePath(s:Service,id:string):string = s.root/"profiles"/(id & ".json")
 
@@ -109,21 +113,52 @@ proc loadPlayers(s:Service,root:string) =
       s.allowed.incl id
 
 proc scoreFile(s:Service,fp:string):string = s.folder/(fp & ".json")
+proc orderScores(rows:JsonNode) =
+  rows.elems.sort(proc(a,b:JsonNode):int =
+    cmp((b["pp"].getInt,b["score"].getInt),(a["pp"].getInt,a["score"].getInt)))
+
 proc loadBests(s:Service) =
   for fp in s.maps.keys:
     let path = s.scoreFile(fp)
     let rows = if fileExists(path): parseFile(path) else: newJArray()
     expect rows.kind == JArray and rows.len <= 1000,"Invalid scores for " & fp
     var seen = initHashSet[string]()
+    var changed = false
+    var base = 0.0
     for row in rows:
       let id = row{"id"}.getStr
       expect id.len == 64 and id.allCharsInSet(HexDigits) and id notin seen and row{"pp"}.getInt(-1) in 0..100_000 and
         row{"score"}.getInt(-1) >= 0 and row{"trace"}.getStr.len == 64 and
         row{"name"}.getStr.len in 1..64, "Invalid leaderboard row"
       seen.incl id
+      # Pre-v2 scores were verified with default rules. Re-rate from the
+      # approved chart and recorded judgments, never the old PP total.
+      if row{"ppVersion"}.getInt < 2:
+        if not changed:
+          let c = s.maps[fp]
+          let chart = if c.notes.len == 0: legacyChart(s.root,c.song) else: c
+          base = basePerformance(newSession(chart.notes))
+          changed = true
+        let hits = row{"hits"}.getInt(-1)
+        let misses = row{"misses"}.getInt(-1)
+        let count = s.maps[fp].song.noteCount
+        expect hits in 0..count and misses == count-hits,"Invalid legacy judgments for " & fp
+        row["pp"] = %earnedPerformance(base,hits,misses)
+        row["rules"] = %defaultRules().rulesKey
+        row["ppVersion"] = %2
       if id notin s.profileNames:
         let display = s.account(id){"name"}.getStr
         if display != "": s.profileNames[id] = display
+    if changed:
+      let backup = s.root/"scores-before-pp2"
+      createDir(backup)
+      let saved = backup/path.extractFilename
+      if not fileExists(saved):
+        copyFile(path,saved & ".tmp")
+        moveFile(saved & ".tmp",saved)
+      rows.orderScores()
+      writeFile(path & ".tmp",$rows)
+      moveFile(path & ".tmp",path)
     s.boards[fp] = rows
   s.ladder.rebuild(s.boards)
 
@@ -150,8 +185,9 @@ proc credit(s:Service,fp,trace:string,p:Player,game:Session) =
   if improved:
     next.add %*{"id":p.id,"name":p.name,"pp":pp,"score":game.score,"trace":digest,
       "updated":getTime().toUnix(),"stars":game.stars,"hits":game.hits,"misses":game.misses}
-    next.elems.sort(proc(a,b:JsonNode):int =
-      cmp((b["pp"].getInt,b["score"].getInt),(a["pp"].getInt,a["score"].getInt)))
+    next[next.len-1]["ppVersion"] = %2
+    next[next.len-1]["rules"] = %game.rules.rulesKey
+    next.orderScores()
     if next.len > 1000: next.elems.setLen(1000)
     let path = s.scoreFile(fp)
     writeFile(path & ".tmp",$next)
@@ -217,7 +253,7 @@ proc view(s:Service,r:Room,me:Player,now:int64):JsonNode =
     "done":me.finished,"pp":me.pp,"score":me.score,"board":s.board(r.fp),
     "title":s.maps[r.fp].song.title.runeSubStr(0,80),"download":r.fp in s.shared,
     "profile":s.ladder.profile(me.id),"gain":me.gain,"returned":me.returned,
-    "revision":r.revision,"private":r.privateRoom}
+    "revision":r.revision,"private":r.privateRoom,"rules":r.rules.rulesKey}
 
 proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
   let cut = body.find('\n')
@@ -235,16 +271,16 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
   var name = req{"name"}.getStr.strip()
   var avatar = ""
   var signedIn = false
-  if op in ["discordLogin","discordLink","discordLogout"] or req.hasKey("session"):
+  if op in ["discordLogin","discordLink","discordLogout","discordResume"] or req.hasKey("session"):
     var token = req{"session"}.getStr
     if op == "discordLogin":
-      token = s.auth.redeem(req{"proof"}.getStr,req{"pin"}.getStr,device,now)
-    let user = s.auth.resolve(token,device,now)
+      token = s.auth.redeem(req{"proof"}.getStr,req{"pin"}.getStr,device,now,req{"remember"}.getBool)
+    let user = s.auth.resolve(token,device)
     signedIn = true
     if op == "discordLogout":
-      s.auth.signOut(token)
+      s.auth.signOut(device)
       return %*{"signedOut":true}
-    if op in ["discordLogin","discordLink"]:
+    if op in ["discordLogin","discordLink","discordResume"]:
       var canLink = not s.signinOnly and s.restricted and device in s.allowed and user.account notin s.allowed and
         s.auth.unlinked(user)
       if canLink:
@@ -291,7 +327,7 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
         membership = %*{"code":code,"fp":r.fp}
       if r.privateRoom or r.start != 0 or r.members.len >= 8: continue
       let host = if r.members.len > 0: r.members[0].name else: ""
-      rooms.add %*{"code":code,"fp":r.fp,"host":host,"size":r.members.len,"title":s.maps[r.fp].song.title.runeSubStr(0,80)}
+      rooms.add %*{"code":code,"fp":r.fp,"host":host,"size":r.members.len,"speed":r.rules.speed,"title":s.maps[r.fp].song.title.runeSubStr(0,80)}
     result = %*{"rooms":rooms,"profile":s.ladder.profile(id),"leaders":s.ladder.topPlayers(id,s.profileNames)}
     if op == "browse": result["maps"] = s.catalogue
     if membership != nil: result["membership"] = membership
@@ -300,6 +336,12 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
   var code = req{"code"}.getStr
   if op in ["create","join","solo"]:
     expect fp in s.maps or (op == "join" and fp == ""),"Chart or audio does not match an approved map"
+    var rules = defaultRules()
+    if op != "join" and req.hasKey("rules"):
+      let key = req{"rules"}.getStr
+      expect key.len in 1..256,"Invalid ranked mods"
+      rules = duelRules(key)
+      expect rules.rankedRules,"Ranked requires the default hitbox, window and health model."
     var discardSolo = ""
     for existingCode,other in s.rooms:
       let existing = other.findPlayer(id)
@@ -325,11 +367,12 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
       expect count < 32,"All rooms are occupied"
       code = newKey()[0..5]
       while code in s.rooms: code = newKey()[0..5]
-      s.rooms[code] = Room(code:code,fp:fp,revision:1,solo:op == "solo",privateRoom:op == "solo" or req{"private"}.getBool)
+      s.rooms[code] = Room(code:code,fp:fp,rules:rules,revision:1,solo:op == "solo",privateRoom:op == "solo" or req{"private"}.getBool)
     expect code in s.rooms,"Room closed"
     let r = s.rooms[code]
     expect (fp == "" or r.fp == fp) and r.start == 0 and r.members.len < 8,"Room unavailable"
     expect not r.solo or op == "solo","Room unavailable"
+    expect r.rules == defaultRules() or req.hasKey("rules"),"Update Sylphia to join a modded room."
     r.vacantUntil = 0
     r.members.add Player(id:id,name:name,avatar:avatar,seen:now,ready:op == "solo")
   expect code in s.rooms,"Room closed"
@@ -364,12 +407,14 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
     r.reopen()
   of "ready","unready":
     expect r.start == 0,"Round already started"
+    if op == "ready":
+      expect req{"rules"}.getStr(defaultRules().rulesKey) == r.rules.rulesKey,"Room mods changed. Rejoin to sync."
     me.ready = op == "ready"
   of "start","solo":
     expect r.start == 0 and me == r.members[0],"Only the host can start"
     for p in r.members: expect p.ready,"Waiting for players"
     r.start = now+(if r.solo: 2500 else: 5000)
-    r.expires = r.start+s.maps[fp].song.durationUs div 1000+180_000
+    r.expires = r.start+int64(s.maps[fp].song.durationUs.float/(1000*r.rules.speed))+180_000
     for p in r.members: p.ticket = newKey()
   of "submit":
     expect r.start > 0 and now >= r.start and me.ticket.len > 0 and
@@ -378,12 +423,15 @@ proc dispatch(s:Service,body:string,now:int64,download:var string):JsonNode =
     let trace = body[cut+1..^1]
     let samples = unpackSamples(trace)
     let elapsed = now-r.start
-    expect abs(elapsed - samples[^1].t div 1000) <= 15_000 and
-      elapsed+1000 >= samples[^1].t div 1000,"Round timing mismatch"
-    let game = if s.maps[fp].notes.len > 0: verifyRun(s.maps[fp],samples)
-               else: verifyRun(legacyChart(s.root,s.maps[fp].song),samples)
+    let playedMs = int64(samples[^1].t.float/(1000*r.rules.speed))
+    expect abs(elapsed - playedMs) <= 15_000 and elapsed+1000 >= playedMs,"Round timing mismatch"
+    let game = if s.maps[fp].notes.len > 0: verifyRun(s.maps[fp],samples,r.rules)
+               else: verifyRun(legacyChart(s.root,s.maps[fp].song),samples,r.rules)
     s.credit(fp,trace,me,game)
   else: raise newException(ValueError,"Invalid operation")
+  # A heartbeat during gameplay doesn't need eight avatars or the leaderboard.
+  if op == "poll" and req{"playing"}.getBool and r.start != 0 and not me.finished:
+    return %*{"alive":true,"code":r.code,"revision":r.revision}
   return s.view(r,me,nowMs())
 
 proc serveLobby(s:Service,port:int,bindAddr:string) {.async.} =
@@ -391,7 +439,8 @@ proc serveLobby(s:Service,port:int,bindAddr:string) {.async.} =
   proc handle(req:Request) {.async,gcsafe.} =
     let headers = newHttpHeaders({"Content-Type":"application/json","Cache-Control":"no-store"})
     if req.reqMethod == HttpGet and req.url.path == "/healthz":
-      let status = %*{"protocol":lobbyVersion,"maps":s.maps.len,"restricted":s.restricted and not s.signinOnly}
+      let status = %*{"protocol":lobbyVersion,"maps":s.maps.len,"restricted":s.restricted and not s.signinOnly,
+        "ppVersion":2,"rankedMods":true}
       if s.signinOnly: status["discordRequired"] = %true
       await req.respond(Http200,$status,headers)
       return

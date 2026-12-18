@@ -76,23 +76,29 @@ proc browseRanked(busy:bool) =
       glass(87,y,593,73,white.fade(0.05),17)
       rawLabel(105,y+30,room{"title"}.getStr.short(40),18,white,heavy,420)
       let host = if room{"size"}.getInt == 0: "Empty   ·   Join as host" else: room{"host"}.getStr.short(16)
-      rawLabel(105,y+55,host & "    ·    " & $room{"size"}.getInt & " / 8",15,dim,regular,410)
+      rawLabel(105,y+55,host & "    ·    " & $room{"size"}.getInt & " / 8    ·    " &
+        room{"speed"}.getFloat(1).fmt(2) & "×",15,dim,regular,410)
       pickerButton(537,y+13,128,46,"Join","rankJoin:" & $i,false,not busy)
     rankPager(rooms.len,3,busy)
   of 1:
     field(91,201,468,rankSearch,"Find a ranked map","rankFind",edit == onlineSearchField)
-    pickerButton(569,201,107,46,"Clear","rankClearFind",false,rankSearch.len > 0)
-    if rankVisible.len == 0: center(91,379,585,"No matching ranked maps",20,dim)
+    pickerButton(569,201,107,46,"Reset","rankClearFind",false,rankSearch.len > 0 or rankAvailability+rankDifficulty+rankSort != 0)
+    pickerButton(91,255,177,37,availabilityLabels[rankAvailability] & "   ›","rankAvailability")
+    pickerButton(277,255,191,37,difficultyLabels[rankDifficulty] & "   ›","rankDifficulty")
+    pickerButton(477,255,199,37,rankSortLabels[rankSort] & "   ›","rankSort")
+    if rankVisible.len == 0: center(91,406,585,"No matching ranked maps",20,dim)
     for pos in roomOffset..<min(rankVisible.len,roomOffset+4):
       let i = rankVisible[pos]
       let m = rankCatalogue[i]
-      let y = 264+(pos-roomOffset).float*63
+      let y = 301+(pos-roomOffset).float*56
       let fp = m{"fp"}.getStr
-      let over = not busy and hot(87,y,593,58,"rankPick:" & $i)
-      pickerSelection(87,y,593,58,rankFp == fp,over)
-      rawLabel(105,y+36,m{"title"}.getStr.short(40),17,white,heavy,402)
-      let owned = rankLocal(fp) >= 0
-      right(514,y+36,148,if owned: "Installed" elif m{"download"}.getBool or fromDiscover(fp): "Downloadable" else: "Local copy only",
+      let over = not busy and hot(87,y,593,52,"rankPick:" & $i)
+      pickerSelection(87,y,593,52,rankFp == fp,over)
+      rawLabel(105,y+32,m{"title"}.getStr.short(38),17,white,heavy,344)
+      let owned = fp in rankLocalFiles
+      if m.hasKey("basePP"):
+        right(453,y+32,77,$m["basePP"].getInt & " pp",15,white)
+      right(532,y+32,130,if owned: "Installed" elif m{"download"}.getBool or fromDiscover(fp): "Downloadable" else: "Local copy only",
         15,if owned: mint else: dim)
     rankPager(rankVisible.len,4,busy)
   else:
@@ -155,7 +161,7 @@ proc rankScreen() =
   pickerPanel(730,119,488,477)
   if rankSoloMode:
     label(92,185,"Ranked play",28,white,heavy)
-    label(92,231,"Standard rules   ·   One verified run",18,mint)
+    label(92,231,rankRuleLabel(rankRules),18,mint)
     label(92,305,if busy: "Getting your run ticket…" else: "Ready to retry",18,dim)
     pickerButton(92,390,220,48,"Retry","rankSolo",true,not busy)
     pickerButton(326,390,192,48,"Library","back")
@@ -206,12 +212,12 @@ proc rankScreen() =
   rawLabel(761,211,title.short(36),25,white,heavy,425)
   if rankSoloMode:
     label(761,277,"Ranked solo",22,white,heavy)
-    label(761,318,"Your local mods and practice start are off.",17,dim)
+    label(761,318,"Full song   ·   Default hitbox and hit window",17,dim)
     label(761,352,"Finish the song to submit your score.",17,dim)
   elif not inside and not hasList:
     label(761,271,"Solo or up to eight players",21,white,heavy)
     label(761,312,"Choose a map, invite friends and ready up.",17,dim)
-    label(761,345,"All players use the same standard rules.",17,dim)
+    label(761,345,"Everyone plays with the host’s mods.",17,dim)
     label(761,443,"Map downloads are optional. Both the chart",17,dim)
     label(761,475,"and audio must match the approved files.",17,dim)
   else:
@@ -230,6 +236,7 @@ proc rankScreen() =
         pickerButton(938,232,249,43,if scanning or catalogBusy(): "Installing…" elif fromDiscover(rankFp): "Install from Discover" else: "Download map","rankDownload",false,not busy and not scanning and not catalogBusy())
       else: right(904,260,280,"Matching local copy required",15,dim)
     label(761,317,"BEST PERFORMANCES",15,dim,heavy)
+    right(931,317,256,rankRuleLabel(if inside: rankRules else: selectedRankRules()),15,mint)
     rankBoard(761,352,423)
     if not inside:
       pickerButton(761,530,181,45,if rankPrivate: "Private room" else: "Open room","rankPrivate",false,not busy)
@@ -242,7 +249,8 @@ proc rankScreen() =
   let status = if rankOp == "download": "Downloading and verifying   ·   " & (lobbyReceived().float/1048576).fmt(1) & " MiB"
                elif rankMessage != "": rankMessage elif busy: "Connecting…"
                elif inside and not owned: "Install the room map before you ready up."
-               elif inside: "Standard rules   ·   R to leave a run   ·   Only completed passes are submitted"
+               elif rankTab == 1: $rankVisible.len & " matches   ·   PP shows a perfect play at 1.00× without mods."
+               elif inside: "Room mods apply to everyone   ·   R to leave a run   ·   Only completed passes are submitted"
                elif hasList: $rankCatalogue.len & " ranked maps   ·   Select a map to create a room"
-               else: "Sylphia Online   ·   Standard rules for ranked scores"
+               else: "Sylphia Online   ·   Ranked play"
   rawLabel(65,657,status,18,if rankMessage == "": dim else: peach,regular,1120)

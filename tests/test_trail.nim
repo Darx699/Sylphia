@@ -2,6 +2,21 @@ import std/[unittest, math]
 import ../src/trail
 
 suite "Cursor ribbon":
+  test "ten-second trails keep a bounded mesh and the current position through wraparound":
+    var h: History
+    var line: seq[Point]
+    for i in 0..11023: h.sample(sin(i.float),0,i.float*0.001)
+    let head = sin(11023.0)
+    for detail in [1,10,128,256]:
+      discard h.ribbon(11.023,10,270,detail,false,line)
+      check line.len in 2..MaxRibbonPoints
+      check line[^1].x == head
+      discard h.ribbon(11.023,10,270,detail,true,line)
+      check line.len in 2..MaxRibbonPoints
+      check line[^1].x == head
+      var length = 0.0
+      for i in 1..<line.len: length += abs(line[i].x-line[i-1].x)*270
+      check abs(length-162) < 0.001
   test "sub-frame samples preserve the raw head across presentation rates":
     var h: History
     var line: seq[Point]

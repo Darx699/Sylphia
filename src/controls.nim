@@ -75,8 +75,9 @@ proc optionValue(id: int): string =
   else: extraValue(id)
 proc optionChanged(id: int) =
   if id == 1: fx(0, pref.effects)
-  if id in [32,33,34,35,40,95,96]: setMode()
-  if id == 40 or (id == 0 and not previewing): setGain(if previewing: pref.menu else: pref.music)
+  if id in [32,33,34,35,95,96]: setMode()
+  if id == 40: applyMaster()
+  if id == 0 and not previewing: setGain(pref.music)
   if id == 41 and previewing: setGain(pref.menu)
   dirty()
   tellPeer()
@@ -221,7 +222,7 @@ proc action(cmd: string) =
   if popover == "palette":
     pickerAction(cmd)
     return
-  if popover != "" and cmd notin ["sort", "filter", "favOnly"] and
+  if popover != "" and cmd notin ["sort", "filter", "favOnly", "rankedOnly"] and
       not (popover == "mods" and cmd in ["number:8","number:46","keepMods"]): popover = ""
   if loading notin {idleLoad,previewLoad}:
     if cmd in ["back", "cancelLoad"]: cancelPending()
@@ -292,7 +293,8 @@ proc action(cmd: string) =
        "rankPrivate","rankInvite","rankCopy","rankCode","rankAddress","rankTab","rankPick",
        "rankDownload","rankReturn","rankDiscord","rankRedeem","rankCancel",
        "rankSignOut","rankPair","rankAccount","rankName","rankSaveName","rankAvatar",
-       "rankRemoveAvatar","rankFind","rankClearFind","rankBrowse","rankCustom","rankChoose":
+       "rankRemoveAvatar","rankFind","rankClearFind","rankBrowse","rankCustom","rankChoose",
+       "rankAvailability","rankDifficulty","rankSort":
       rankAction(pair[0],i)
     of "duel": changePage(duelPage)
     of "rules":
@@ -415,6 +417,9 @@ proc action(cmd: string) =
     of "favOnly":
       onlyFav = not onlyFav
       filter()
+    of "rankedOnly":
+      onlyRanked = not onlyRanked
+      filter()
     of "favorite":
       if matchesIdx.len > 0:
         pref.toggleFavorite(current.fingerprint)
@@ -536,7 +541,7 @@ proc action(cmd: string) =
       elif page == rankPage: rankBack()
       elif page == duelPage and connected: disconnect()
       elif page != libraryPage: changePage(libraryPage)
-      elif query != "" or filterDiff >= 0 or onlyFav: clearFilters()
+      elif query != "" or filterDiff >= 0 or onlyFav or onlyRanked: clearFilters()
       elif connected: changePage(duelPage)
       else: quitSoon = true
     of "quit": quitSoon = true

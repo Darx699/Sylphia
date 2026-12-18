@@ -37,7 +37,7 @@ var
   library: pointer
   names: Table[string, pointer]
   fromType, toType: array[39, Convert]
-  dropName, dropString, dropBytes, dropVectors: Destroy
+  dropName, dropString, dropBytes, dropVectors, dropFloats: Destroy
   drop: Destroy
   duplicate: Convert
   nameNew, strNew: proc(dest: pointer, text: cstring) {.cdecl.}
@@ -49,6 +49,7 @@ var
   callVariant: proc(self, meth, args: pointer, count: int64, ret, err: pointer) {.cdecl.}
   callStatic: proc(kind: cint, meth, args: pointer, count: int64, ret, err: pointer) {.cdecl.}
   vectorIndex: proc(data: pointer, i: int64): pointer {.cdecl.}
+  floatIndex: proc(data: pointer, i: int64): pointer {.cdecl.}
   byteIndex: proc(data: pointer, i: int64): pointer {.cdecl.}
   makeVariant: proc(kind: cint, dest, args: pointer, n: cint, err: pointer) {.cdecl.}
   variantIndex: proc(value: pointer, index: int64, dest, valid, bounds: pointer) {.cdecl.}
@@ -104,11 +105,16 @@ proc transform3*(x, y, z, size: float): Gd =
   let s = size.float32
   var value = [s, 0'f32, 0, 0, s, 0, 0, 0, s, x.float32, y.float32, z.float32]
   wrap(18, addr value)
-proc turned*(x,y,z,size,xx,yy,zz:float):Gd =
+func noteBasis*(size,xx,yy,zz:float):array[9,float32] =
+  if xx == 0 and yy == 0 and zz == 0:
+    let s = size.float32
+    return [s, 0'f32, 0, 0, s, 0, 0, 0, s]
   let (a,b,c,d,e,f) = (cos(xx),sin(xx),cos(yy),sin(yy),cos(zz),sin(zz))
-  var m:array[12,float32]
   for i,t in [e*c, e*d*b-f*a, e*d*a+f*b, f*c, f*d*b+e*a, f*d*a-e*b, -d, c*b, c*a]:
-    m[i] = float32(t*size)
+    result[i] = float32(t*size)
+proc turned*(x,y,z,size,xx,yy,zz:float):Gd =
+  var m:array[12,float32]
+  for i,t in noteBasis(size,xx,yy,zz): m[i] = t
   m[9]=x.float32
   m[10]=y.float32
   m[11]=z.float32
@@ -178,9 +184,22 @@ proc packedPoints*(data: openArray[Vec]): Gd =
   result.call("resize", data.len)
   var packed: array[2, uint64]
   toType[35](addr packed, addr result)
+  reset result # release the shared array before obtaining mutable storage
   copyMem(vectorIndex(addr packed, 0), addr data[0], data.len*sizeof(Vec))
   result = wrap(35, addr packed)
   dropVectors(addr packed)
+proc noteBuffer*(data: openArray[array[16,float32]]): Gd =
+  # MultiMesh buffer layout for TRANSFORM_3D with per-instance colors.
+  var err: CallError
+  makeVariant(32, addr result, nil, 0, addr err)
+  if data.len == 0: return
+  result.call("resize", data.len * 16)
+  var packed: array[2, uint64]
+  toType[32](addr packed, addr result)
+  reset result
+  copyMem(floatIndex(addr packed, 0), addr data[0], data.len*sizeof(data[0]))
+  result = wrap(32, addr packed)
+  dropFloats(addr packed)
 proc loadResource*(path: string): Gd = singleton("ResourceLoader").call("load", path)
 proc onFiles(data: pointer, args: ptr UncheckedArray[ptr Gd], count: int64, ret: pointer,
     err: ptr CallError) {.cdecl.} =
@@ -279,6 +298,7 @@ proc initialize*(get: GetProc, lib: pointer, init: ptr Init, app: AppHooks): uin
   bindApi(makeVariant, "variant_construct")
   bindApi(variantIndex, "variant_get_indexed")
   bindApi(vectorIndex, "packed_vector2_array_operator_index")
+  bindApi(floatIndex, "packed_float32_array_operator_index")
   bindApi(byteIndex, "packed_byte_array_operator_index")
   bindApi(makeCallable, "callable_custom_create2")
   var getFrom, getTo: proc(kind: cint): Convert {.cdecl.}
@@ -286,13 +306,14 @@ proc initialize*(get: GetProc, lib: pointer, init: ptr Init, app: AppHooks): uin
   bindApi(getFrom, "get_variant_from_type_constructor")
   bindApi(getTo, "get_variant_to_type_constructor")
   bindApi(getDrop, "variant_get_ptr_destructor")
-  for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 18, 20, 24, 25, 29, 35]:
+  for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 18, 20, 24, 25, 29, 32, 35]:
     fromType[i] = getFrom(i.cint)
     toType[i] = getTo(i.cint)
   dropName = getDrop(21)
   dropCallable = getDrop(25)
   dropString = getDrop(4)
   dropBytes = getDrop(29)
+  dropFloats = getDrop(32)
   dropVectors = getDrop(35)
   init[] = Init(minimum: 2, start: start, stop: stop)
   result = 1

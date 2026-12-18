@@ -121,7 +121,7 @@ proc libraryScreen() =
   iconKey(left+w-86, top+41, "shuffle", "random", "Random song")
   iconKey(left+w-37, top+41, "more", "options", "More options")
   field(left+21, top+76, 349, query, "Search", "search", edit == searchField)
-  iconKey(left+w-47, top+99, "filters", "filters", "Filters", false, onlyFav or filterDiff >= 0 or sortBy != 0)
+  iconKey(left+w-47, top+99, "filters", "filters", "Filters", false, onlyFav or onlyRanked or filterDiff >= 0 or sortBy != 0)
   for i in scroll..<min(count, scroll+rows):
     let id = matchesIdx[i]
     let s = songs[id]
@@ -134,7 +134,7 @@ proc libraryScreen() =
     rawLabel(left+101, y+58, s.artist.short(27), 15, dim, regular, 238)
     let ranked = libraryRanked(s)
     let infoY = if ranked: y+31 else: y+46
-    right(left+w-86, infoY, 50, stamp(s.durationUs), 15, if on: white else: dim, regular)
+    right(left+w-86, infoY, 50, stamp(s.durationUs,pref.rules.speed), 15, if on: white else: dim, regular)
     if s.fingerprint in pref.favorites: icon("liked", left+w-101, infoY-6, 14, mint)
     if ranked:
       glass(left+w-99,y+42,68,22,mint.fade(0.12),11,0)
@@ -177,7 +177,7 @@ proc libraryScreen() =
       icon("rating",891,y,19,navy)
       center(909,y+6,119,if automatic: "Play  ·  PP" else: "Play ranked",18,navy)
       if over:
-        hoverHint = tr(if automatic: "Earn PP   ·   Enter" elif rankSession == "": "Sign in to rank" else: "Standard rules")
+        hoverHint = tr(if automatic: "Earn PP   ·   Enter" elif rankSession == "": "Sign in to rank" else: "Full map  ·  Mods on")
     else:
       let over = hot(790, y-29, 201, 58, "play")
       glass(790, y-29, 201, 58, if over: mint else: white, 29, 0)
@@ -271,10 +271,11 @@ proc drawPopover() =
   let x = 284.0
   let top = 373-libraryHeight()/2
   let y = top+(if filters: 124.0 else: 69.0)
-  let count = 5
+  let count = if filters and defined(rankedPreview): 6 else: 5
   glass(x, y, 218, 24+44*count.float, rgb(0x171d2c, 0.985), 20, 19)
   for i in 0..<count:
-    let cmd = if filters: ["favFirst", "sort", "filter", "favOnly", "clear"][i] else: ["import", "folder", "refresh", "openFolder",
+    let cmd = if filters and i == count-1: "clear"
+      elif filters: ["favFirst", "sort", "filter", "favOnly", "rankedOnly"][i] else: ["import", "folder", "refresh", "openFolder",
         "help"][i]
     let title = case cmd
       of "import": "Import songs"
@@ -287,6 +288,7 @@ proc drawPopover() =
       of "filter": (if filterDiff < 0: "All levels" else: "Level   ·   " & diffName(Song(
           difficulty: filterDiff)))
       of "favOnly": (if onlyFav: "Liked only   ·   On" else: "Liked only   ·   Off")
+      of "rankedOnly": modText("Ranked only","Classés uniquement","Solo clasificadas") & (if onlyRanked: "   ✓" else: "")
       else: "Reset filters"
     let by = y+12+i.float*44
     if hot(x+10, by, 198, 44, cmd): glass(x+10, by, 198, 44, white.fade(0.11), 12, 0)

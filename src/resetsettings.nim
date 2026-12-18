@@ -106,8 +106,10 @@ proc restoreTab(index: int) =
     pref.audioOutput = defaults.audioOutput
   else: return
   if index == 3: refreshWorld()
-  if index in [0,5]: setMode()
-  if index == 5: setGain(if previewing: pref.menu else: pref.music)
+  if index == 0: setMode()
+  if index == 5:
+    applyAudio()
+    setGain(if previewing: pref.menu else: pref.music)
   if index == 1: tellPeer()
   dirty()
   resetTab = -1

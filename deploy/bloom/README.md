@@ -4,7 +4,7 @@ Use the Generic Languages Python 3.12 template on the dedicated ranked split wit
 
 ## Sign-in and player data
 
-Bloom sets `SYLPHIA_SIGNIN_ONLY=1`. Every verified Discord account can play. An installation key on its own cannot join, download, edit profiles or submit scores. The previous players.txt list is ignored in this mode. Preserve discord-links.json for identities linked on 0.7.3. The server keeps player names and thumbnails in profiles/ and bests in scores/. Sign-in sessions expire on restart. A rollback to 0.7.3 restores the previous allowlist.
+Bloom sets `SYLPHIA_SIGNIN_ONLY=1`. Every verified Discord account can play. An installation key on its own cannot join, download, edit profiles or submit scores. The previous players.txt list is ignored in this mode. Preserve discord-links.json for identities linked on 0.7.3. The server keeps player names and thumbnails in profiles/ and bests in scores/. Remembered sessions use device-bound verifiers in discord-sessions/ for 30 days. Keep this folder private. Older clients sign in again on restart.
 
 ## Verify the legacy catalogue
 
@@ -25,7 +25,7 @@ Review .cache/legacy/exceptions.json and fetch.log. Only parsed SSPMs with embed
 
 ## Upgrade
 
-With Nim 2.2.8 and Zig 0.14.1 on PATH, run `deploy\bloom\package.ps1 -Upgrade -IncludeLegacy` with a fresh destination. Extract discord074.zip at the server root. Set the startup file to discord074.py and restart only the ranked split. To roll back, restore discord073.py as the startup file and restart. For a fresh install omit -Upgrade and start app.py. Preserve maps/, scores/, profiles/, discord-links.json, players.txt, approved.txt and share.txt. Never upload player keys.
+With Nim 2.2.8 and Zig 0.14.1 on PATH, run `deploy\bloom\package.ps1 -Upgrade` with a fresh destination. Keep legacy074.dat on the server. Add -IncludeLegacy only on a fresh install. Extract discord076.zip at the server root. Set the startup file to discord076.py and restart only the ranked split. Verify /healthz reports ppVersion 2 and rankedMods true. The migration preserves each changed file in scores-before-pp2/. To roll back, preserve the current scores separately, restore the pre-upgrade score files as needed, then restore discord074.py as the startup file and restart. For a fresh install omit -Upgrade and start app.py. Preserve maps/, scores/, profiles/, discord-links.json, players.txt, approved.txt and share.txt. Never upload player keys.
 
 Use the Windows server with --list in a separate folder of reviewed maps to identify additional revisions. Put matching files under maps/ and add approved hashes to approved.txt. Only list an approved hash in share.txt when both chart and audio may be redistributed. Restart to apply changes.
 

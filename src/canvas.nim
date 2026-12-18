@@ -116,6 +116,7 @@ func fmt*(v: float, d = 1): string = v.formatFloat(ffDecimal, d)
 func stamp*(us: int64): string =
   let seconds = max(0, us div 1_000_000)
   $(seconds div 60) & ":" & align($(seconds mod 60), 2, '0')
+func stamp*(us:int64, speed:float):string = stamp(int64(round(us.float/speed)))
 func points*(v: int): string = insertSep($v, ' ')
 proc contains*(t: Target, x, y: float): bool =
   x >= t.x and x < t.x+t.w and y >= t.y and y < t.y+t.h

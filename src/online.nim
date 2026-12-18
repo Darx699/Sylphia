@@ -1,6 +1,6 @@
-## Included by client. Ranked requests require an explicit player action.
+## Included by client. Restore saved official sign-ins when online is enabled.
 import std/json
-import lobbyhttp, lobbywire, digest
+import lobbyhttp, lobbywire, digest, sessionstore
 
 var
   rankUrl, rankAddress, rankKey, rankCode, rankFp, rankOp, rankMessage, rankTrace, rankInvite: string
@@ -11,6 +11,9 @@ var
   rankLast: int64
   rankPrepared, rankVerified, rankConfirm, rankPrivate: bool
   rankSession, rankAccountId, rankUsername, rankProof, rankPin:string
+  resumeToken:string
+  resumeAt:float
+  resumeManage:bool
   rankIndices:Table[string,int]
   rankSoloMode, rankAfterLogin, rankCustom, rankOnlineCatalog, rankChoosing:bool
   rankNameEntry, rankSearch:string
@@ -18,6 +21,31 @@ var
   rankApprovedFiles:HashSet[string]
   rankLocalFiles:Table[string,int]
   rankVisible:seq[int]
+  rankRules = defaultRules()
+  rankAvailability, rankDifficulty, rankSort:int
+
+const
+  availabilityLabels = ["All maps","Installed","Downloadable","Liked"]
+  difficultyLabels = ["All difficulties","Under 30 pp","30–74 pp","75–149 pp","150–249 pp","250+ pp"]
+  rankSortLabels = ["Installed first","Title A–Z","Highest PP","Lowest PP","Shortest","Longest"]
+
+proc selectedRankRules():Rules =
+  # Carry the popup mods while keeping judgment geometry and HP standardized.
+  result = pref.rules
+  result.hitbox = DefaultHitbox
+  result.windowUs = DefaultWindowUs
+  result.scaleWindow = true
+  result.legacyHealth = false
+
+proc rankRuleLabel(r:Rules):string =
+  result = r.speed.fmt(2) & "×"
+  if r.hardRock: result.add "   HR"
+  if r.mirrorX: result.add "   MX"
+  if r.mirrorY: result.add "   MY"
+  if r.noRegen: result.add "   NR"
+  if r.noFail: result.add "   NF"
+  if r.extraEnergy: result.add "   HP+"
+  if r.suddenDeath: result.add "   SD"
 
 const legacyHashList = staticRead("legacy_hashes.txt")
 let bundledRanked = block:
@@ -39,7 +67,7 @@ proc autoRanked():bool =
       ("--verify" in args and rankUrl == localLobby)
     result = signed and pref.online and not connected and matchesIdx.len > 0 and
       selected in 0..<songs.len and isApproved(current.fingerprint) and
-      pref.rules == defaultRules() and pref.practiceMs == 0 and abs(pref.offset) <= 250
+      pref.rules.rankedRules and pref.practiceMs == 0 and abs(pref.offset) <= 250
 
 proc rankBusy():bool =
   # Background list/room refreshes are disposable. User actions take priority.
@@ -49,12 +77,34 @@ proc rankFilter() =
   rankLocalFiles.clear()
   for i,song in songs: rankLocalFiles[song.fingerprint] = i
   rankVisible.setLen(0)
-  let term = rankSearch.toLowerAscii.strip()
+  let terms = rankSearch.toLowerAscii.splitWhitespace()
   for installed in [true,false]:
     for i in 0..<rankCatalogue.len:
       let row = rankCatalogue[i]
-      if (row{"fp"}.getStr in rankLocalFiles) != installed: continue
-      if term.len == 0 or term in row{"title"}.getStr.toLowerAscii: rankVisible.add i
+      let fp = row{"fp"}.getStr
+      if (fp in rankLocalFiles) != installed: continue
+      if rankAvailability == 1 and not installed: continue
+      if rankAvailability == 2 and (installed or not (row{"download"}.getBool or fromDiscover(fp))): continue
+      if rankAvailability == 3 and fp notin pref.favorites: continue
+      let pp = row{"basePP"}.getInt(-1)
+      let tier = if pp < 0: 0 elif pp < 30: 1 elif pp < 75: 2 elif pp < 150: 3 elif pp < 250: 4 else: 5
+      if rankDifficulty != 0 and tier != rankDifficulty: continue
+      if terms.len > 0:
+        var title = row{"title"}.getStr.toLowerAscii
+        if installed: title.add " " & songs[rankLocalFiles[fp]].creator.toLowerAscii
+        if not terms.allIt(it in title): continue
+      rankVisible.add i
+  if rankSort > 0:
+    rankVisible.sort(proc(a,b:int):int =
+      let x = rankCatalogue[a]
+      let y = rankCatalogue[b]
+      case rankSort
+      of 2: result = cmp(y{"basePP"}.getInt,x{"basePP"}.getInt)
+      of 3: result = cmp(x{"basePP"}.getInt,y{"basePP"}.getInt)
+      of 4: result = cmp(x{"seconds"}.getInt,y{"seconds"}.getInt)
+      of 5: result = cmp(y{"seconds"}.getInt,x{"seconds"}.getInt)
+      else: discard
+      if result == 0: result = cmpIgnoreCase(x{"title"}.getStr,y{"title"}.getStr))
   roomOffset = 0
 
 proc clearDiscord() =
@@ -117,9 +167,18 @@ proc rankSend(op:string,code="",next="") =
     if op == "discordLogin":
       header["proof"] = %rankProof
       header["pin"] = %rankPin.strip()
+      header["remember"] = %defined(windows)
+    elif op == "discordResume":
+      header["session"] = %resumeToken
     else:
       header["session"] = %rankSession
   if op == "setName": header["display"] = %rankNameEntry.strip()
+  if op == "poll" and page == playing and not rankConfirm: header["playing"] = %true
+  if op in ["solo","create"]:
+    rankRules = selectedRankRules()
+    header["rules"] = %rankRules.rulesKey
+  elif op in ["join","ready"]:
+    header["rules"] = %rankRules.rulesKey
   var body = $header & "\n"
   if op == "setAvatar": body.add code
   if op == "submit":
@@ -128,6 +187,22 @@ proc rankSend(op:string,code="",next="") =
   rankSent = tickSeconds()
   rankOp = op
   sendLobby(rankUrl,move body,if op == "download": rankFp else: "",userDir)
+
+proc resumeDiscord() =
+  # Never mark the account as signed in until the official server accepts
+  # the saved session and returns the current display name and picture.
+  resumeAt = Inf
+  if headless or "--verify" in args or rankUrl notin ["",officialLobby]: return
+  resumeToken = readSession(userDir)
+  if resumeToken == "": return
+  rankUrl = officialLobby
+  rankAddress = officialLobby
+  resumeManage = false
+  try:
+    rankSend("discordResume")
+  except CatchableError:
+    rankOp = ""
+    resumeToken = ""
 
 proc uploadAvatar(encoded:string) =
   if rankSession != "" and rankUrl == officialLobby and rankOp == "":
@@ -147,11 +222,14 @@ proc openRank(manage=false) =
     if fileExists(file) and "--verify" notin args and getFileSize(file) <= 256:
       rankAddress = readFile(file).strip()
   if radio: stopRadio()
-  cancelLobby()
+  if rankOp == "discordResume":
+    resumeManage = manage
+  else:
+    cancelLobby()
+    rankOp = ""
   rankProof = ""
   rankPin = ""
   rankKey = ""
-  rankOp = ""
   rankCode = ""
   rankInvite = ""
   rankMessage = ""
@@ -169,6 +247,7 @@ proc startRankedSolo() =
     report("Ranked requires an audio offset between -250 and +250 ms.")
     return
   rankSoloMode = true
+  rankRules = selectedRankRules()
   rankPrepared = false
   rankAfterLogin = false
   rankFp = current.fingerprint
@@ -178,11 +257,13 @@ proc startRankedSolo() =
   request(current,rankLoad)
 
 proc rankBack() =
-  if rankOp == "submit": return
+  if rankOp in ["submit","discordLogout"]: return
   rankChoosing = false
   rankTab = 0
   cancelLobby()
-  if rankOp == "discordLogout": clearDiscord()
+  if rankOp == "discordResume":
+    resumeToken = ""
+    resumeAt = time+3
   rankOp = ""
   rankPrepared = false
   rankVerified = false
@@ -245,8 +326,20 @@ proc rankAction(cmd:string,i:int) =
   of "rankRemoveAvatar":
     if rankSession != "": uploadAvatar("")
   of "rankFind": edit = onlineSearchField
+  of "rankAvailability":
+    rankAvailability = (rankAvailability+1) mod availabilityLabels.len
+    rankFilter()
+  of "rankDifficulty":
+    rankDifficulty = (rankDifficulty+1) mod difficultyLabels.len
+    rankFilter()
+  of "rankSort":
+    rankSort = (rankSort+1) mod rankSortLabels.len
+    rankFilter()
   of "rankClearFind":
     rankSearch = ""
+    rankAvailability = 0
+    rankDifficulty = 0
+    rankSort = 0
     rankFilter()
   of "rankBrowse":
     rankSend("browse")
@@ -287,7 +380,10 @@ proc rankAction(cmd:string,i:int) =
       edit = inactive
       rankSend("discordLogin")
   of "rankSignOut":
-    if rankSession != "": rankSend("discordLogout")
+    if rankSession != "":
+      resumeAt = Inf
+      if not forgetSession(userDir): report("Couldn't clear saved sign-in. Check folder permissions.")
+      rankSend("discordLogout")
   of "rankAccount":
     if rankCode == "":
       if rankOp == "rooms":
@@ -377,6 +473,7 @@ proc readCatalogue(response:JsonNode) =
   if rankUrl == officialLobby:
     rankOnlineCatalog = true
     rankApprovedFiles = hashes
+    if onlyRanked: filter()
   rankFilter()
   rankData = response
   if rankCatalogue.len == 0:
@@ -409,6 +506,13 @@ proc acceptRoom(response:JsonNode,op:string):bool =
   else: requireRank mapIndex(fp) >= 0
   requireRank response["players"].kind == JArray and response["players"].len in 1..8
   requireRank response{"revision"}.getInt > 0
+  let synced = if response.hasKey("rules"): duelRules(response["rules"].getStr) else: defaultRules()
+  requireRank synced.rankedRules
+  if op == "solo" and synced != rankRules:
+    rankMessage = "This server does not support your mods. Update the lobby."
+    return
+  if isRanked: requireRank synced == game.rules
+  rankRules = synced
   if isRanked and response{"revision"}.getInt != rankData{"revision"}.getInt:
     # Keep the original result visible if the room has moved on.
     rankPoll = Inf
@@ -460,7 +564,17 @@ proc acceptRoom(response:JsonNode,op:string):bool =
     rankPoll = time+0.35
 
 proc tickOnline():bool =
-  if page notin {rankPage,playing,results} or (page != rankPage and not isRanked):
+  if page == libraryPage and time >= resumeAt and pref.online and rankSession == "" and rankOp == "" and not connected:
+    resumeDiscord()
+  if rankOp == "discordResume":
+    if not pref.online:
+      cancelLobby()
+      rankOp = ""
+      resumeToken = ""
+      resumeAt = 0
+      return
+    if page in {playing,paused}: return
+  elif page notin {rankPage,playing,results} or (page != rankPage and not isRanked):
     if rankOp == "leave":
       var ignored:string
       var song:Song
@@ -479,10 +593,17 @@ proc tickOnline():bool =
   if not takeLobby(raw,installed): return
   let op = rankOp
   rankOp = ""
+  var restoring:string
+  if op == "discordResume":
+    restoring = move resumeToken
+    resumeAt = time+60
   rankPoll = time+(if page == playing: 5.0 else: 0.7)
   if op == "discordLogout":
     clearDiscord()
-    report(if raw.len > 0: "Signed out" else: "Signed out locally")
+    var revoked = false
+    try: revoked = parseJson(raw){"signedOut"}.getBool
+    except CatchableError: discard
+    report(if revoked: "Signed out" else: "Signed out locally")
     return
   if op == "leave":
     rankSend("browse")
@@ -497,7 +618,9 @@ proc tickOnline():bool =
     requireRank response.kind == JObject
     if response{"error"}.getStr != "":
       rankMessage = response{"error"}.getStr.short(56)
-      if rankSession != "" and rankMessage.startsWith("Session expired"):
+      if (rankSession != "" or op == "discordResume") and rankMessage.startsWith("Session expired"):
+        resumeAt = Inf
+        discard forgetSession(userDir)
         clearDiscord()
         rankCode = ""
         rankData = newJObject()
@@ -508,12 +631,17 @@ proc tickOnline():bool =
         return
       rankPoll = time+2
       return
-    if op == "discordLogin":
+    if op in ["discordLogin","discordResume"]:
       let token = response{"session"}.getStr
       let id = response{"id"}.getStr
       let username = response{"name"}.getStr
       requireRank rankUrl == officialLobby and token.len == 64 and token.allCharsInSet(HexDigits)
       requireRank id.len == 64 and id.allCharsInSet(HexDigits) and username.len in 1..64
+      requireRank op == "discordLogin" or restoring == token
+      resumeAt = Inf
+      when defined(windows):
+        if op == "discordLogin" and not saveSession(userDir,token):
+          report("Signed in for this game session only.")
       clearDiscord()
       rankSession = token
       rankAccountId = id
@@ -521,7 +649,8 @@ proc tickOnline():bool =
       rankNameEntry = username.runeSubStr(0,16)
       setAvatar(response{"avatar"}.getStr)
       rankMessage = ""
-      rankSend("browse")
+      if page == rankPage and (op == "discordLogin" or not resumeManage or rankAfterLogin):
+        rankSend("browse")
       return
     if op in ["setAvatar","setName"]:
       requireRank rankSession.len > 0 and response{"name"}.getStr.len in 1..64
@@ -546,6 +675,9 @@ proc tickOnline():bool =
         rankFilter()
       report("Approved map verified and installed")
       rankPoll = time
+      return
+    if op == "poll" and response{"alive"}.getBool:
+      requireRank response{"code"}.getStr == rankCode and response{"revision"}.getInt == rankData{"revision"}.getInt
       return
     if response.hasKey("board"):
       requireRank response["board"].kind == JArray and response["board"].len <= 5
