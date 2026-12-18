@@ -17,14 +17,17 @@ try {
     $env:APPDATA = "$testDir\testdata"
     New-Item -ItemType Directory -Force -Path "$testDir\host\songs","$testDir\guest","$testDir\maps",$env:APPDATA | Out-Null
     foreach($role in @('host','guest')) {
-        Copy-Item -Path "$Preview\Sylphia-Ranked-Windows-v0.7.4\Sylphia.*" -Destination "$testDir\$role"
+        Copy-Item -Path "$Preview\Sylphia-Ranked-Windows-v0.7.5\Sylphia.*" -Destination "$testDir\$role"
     }
     foreach($map in @('First','Second')) {
         Copy-Item -LiteralPath "$PSScriptRoot\..\launch\sfx\new_best.wav" -Destination "$testDir\maps\$map.wav"
         $notes = if($map -eq 'First'){'1|1|250,1|1|375,1|1|500,1|1|600'}else{'1|1|150,1|1|230,1|1|310,1|1|390,1|1|470'}
         "Preview - $map,$notes" | Set-Content -NoNewline -Encoding ascii "$testDir\maps\$map.txt"
     }
-    Copy-Item -Path "$testDir\maps\*" -Destination "$testDir\host\songs"
+    if ($Solo -or !$Render) {
+        Copy-Item -Path "$testDir\maps\*" -Destination "$testDir\host\songs"
+        Copy-Item -LiteralPath "$PSScriptRoot\..\art\sylphia.png" -Destination "$testDir\host\songs\cover.png"
+    }
     & $server --list | Set-Content -Encoding ascii "$testDir\approved.txt"
     Copy-Item -LiteralPath "$testDir\approved.txt" -Destination "$testDir\share.txt"
     $service = Start-Process -FilePath $server -WorkingDirectory $testDir -RedirectStandardOutput "$testDir\lobby.log" -RedirectStandardError "$testDir\lobby.err" -WindowStyle Hidden -PassThru
@@ -50,7 +53,8 @@ try {
         $log = Get-Content "$testDir\$role.log"
         $log | Select-String 'READY|LIBRARY|PLAY|QA|RESULT|EXIT|Sylphia:'
         if (@($log -match 'QA RANK verified=true score=[1-9]\d* pp=[1-9]').Count -ne 2 -or !($log -match 'maps=2$') -or !($log -match 'QA RANK standings=2')) { throw "$role verification failed" }
-        if ($role -eq 'guest' -and @($log -match 'QA RANK fetching').Count -ne 2) {throw 'Expected two downloads'}
+        if (($role -eq 'guest' -or $Render) -and @($log -match 'QA RANK fetching').Count -ne 2) {throw 'Expected two downloads'}
+        if ($role -eq 'host' -and $Render -and !($log -match 'QA CREATE clicked')) {throw 'Create room click failed'}
     }
     $files = @(Get-ChildItem "$testDir\scores\*.json")
     if ($files.Count -ne 2) {throw 'Expected two map boards'}

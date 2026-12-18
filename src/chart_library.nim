@@ -8,7 +8,7 @@ type
     library: Library
     importing: bool
     importBytes: int64
-    known, seenPaths, claimed: HashSet[string]
+    known, seenPaths, claimed, embeddedRevisions: HashSet[string]
     cache, updated: JsonNode
     cachedBytes, retainedBytes, visited, attempted: int
 
@@ -130,12 +130,27 @@ proc indexSong(scan: var Scan, source: Song): Song =
     scan.cachedBytes += ($entry).len + key.len + 4
     if scan.cachedBytes < MaxJson: scan.updated[key] = entry
 
+const legacyDigests = block:
+  var hashes: seq[string]
+  for line in staticRead("legacy_hashes.txt").splitLines:
+    if line.len > 65: hashes.add line[0..<64]
+  hashes.sort()
+  hashes
+
 proc register(scan: var Scan, song: sink Song) =
-  require song.id notin scan.known, "Duplicate chart ID"
+  # A legacy registry or conversion may already own the ID of an official
+  # download. Keep that revision playable without surfacing every conversion
+  # from linked libraries. Package imports still require unique IDs.
+  let standalone = not scan.importing and song.audioPath == "" and song.chartKind == ".sspm"
+  if standalone and song.fingerprint in scan.embeddedRevisions: return
+  if song.id in scan.known:
+    require standalone and (song.path.extractFilename.startsWith("online-") or
+      legacyDigests.binarySearch(song.fingerprint) >= 0), "Duplicate chart ID"
   scan.retainedBytes += song.raw.len + song.path.len + song.audioPath.len +
     song.title.len + song.creator.len + song.id.len
   require scan.retainedBytes <= 128 * MiB, "Library metadata limit exceeded"
   scan.known.incl song.id
+  if standalone: scan.embeddedRevisions.incl song.fingerprint
   scan.claimed.incl keyPath(song.path)
   scan.library.warnings += song.warnings
   scan.library.songs.add song

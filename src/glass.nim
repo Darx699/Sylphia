@@ -31,11 +31,11 @@ proc pickerSelection*(x, y, w, h: float, active, over: bool) =
 
 proc pickerButton*(x,y,w,h:float, title,cmd:string, main = false, enabled = true) =
   let over = enabled and hot(x,y,w,h,cmd)
-  let fill = if main: (if over: mint else: white)
+  let fill = if main and enabled: (if over: mint else: white)
              else: white.fade(if not enabled: 0.033 elif over: 0.19 else: 0.085)
   glass(x,y,w,h,fill,int(h/2),if main: 0 elif enabled: 14 else: 5)
   center(x+6,y+h/2+6,w-12,title,if main or w == h: 18 else: 16,
-    if main: navy elif enabled: white else: dim.fade(0.45),if main: heavy else: regular)
+    if main and enabled: navy elif enabled: white else: dim.fade(0.45),if main: heavy else: regular)
 
 proc button*(x, y, w, h: float, s, action: string, main = false, enabled = true) =
   let over = enabled and hot(x, y, w, h, action)

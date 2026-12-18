@@ -1,4 +1,4 @@
-SYLPHIA   /   RANKED PREVIEW   /   0.7.4   /   WINDOWS x64
+SYLPHIA   /   RANKED PREVIEW   /   0.7.5   /   WINDOWS x64
 
 Extract this preview into its own folder and launch Sylphia.exe.
 It shares your Sylphia library, profiles and local scores. It contains no
@@ -15,8 +15,10 @@ Anyone signed in can play on the official server. Manage account lets you
 change your display name, upload or remove a picture, or sign out.
 Sign-in ends on game exit, server restart or after twelve hours.
 
-Choose a song with the Ranked badge in Library and select Play ranked
-to earn PP solo. Regular Play keeps your mods and practice settings.
+When signed in, choose a Ranked song in Library and press Play, Enter
+or Space. Standard runs automatically submit for PP. Choose Local for
+an unranked run. With mods or practice enabled, Play keeps your settings
+and Play ranked starts a separate standard attempt.
 Press Play again after a ranked run for another verified attempt.
 
 Open Online for rooms and standings. Search Ranked maps by title.
@@ -24,7 +26,8 @@ Installed maps appear first. Install from Discover fetches a map from
 Rhythia and checks it against the ranked revision before installing.
 For other maps, import an exact copy of the chart and audio first.
 Use the room type switch to choose Open room or Private room, then Create
-room. A private room is hidden from the browser. Use Copy code to invite
+room. You can install the map inside the room before pressing Ready.
+A private room is hidden from the browser. Use Copy code to invite
 players on the same server. Paste the six-character code and click Join.
 Empty open rooms stay available for two minutes. Join one to take over.
 
@@ -37,8 +40,8 @@ R abandons the run. Space skips the outro after the final judgment.
 Return to room stays with the group. When all players have returned or
 left, the host can pick another chart or play the same one again.
 Open Standings to see the highest overall PP totals on this server.
-Online also offers Direct duel for peer play. For a standalone host,
-sign out and choose Custom server. Use http://127.0.0.1:38472 locally.
+For a standalone host, sign out and choose Custom server.
+Use http://127.0.0.1:38472 locally.
 
 PRIVACY
 

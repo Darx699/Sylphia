@@ -40,6 +40,21 @@ proc sspmTwo(cover = ""): string =
   result.add names & custom & mp3 & cover & schema & events
 
 suite "Sylphia chart formats":
+  test "Discover revision survives an ID collision and cached rescans":
+    scratch:
+      let original = folder / "edit.sspm"
+      let download = folder / "online-example.sspm"
+      writeFile(original, sspmOne().replace("test chart", "edited chart"))
+      writeFile(download, sspmOne())
+      writeFile(folder / "online-copy.sspm", sspmOne())
+      let ranked = loadSong(download)
+      for pass in 0..1:
+        let lib = scanLibrary([folder], folder / ".index")
+        check lib.songs.len == 2 and lib.rejected == 0
+        if pass == 1: check lib.cacheHits == 3
+        check lib.songs[0].id == ranked.id and lib.songs[0].fingerprint != ranked.fingerprint
+        check loadChart(lib.songs[1]).song.fingerprint == ranked.fingerprint
+
   test "bundled registry resolves every chart once, in curated order":
     let library = scanLibrary([builtins, builtins])
     check library.rejected == 0

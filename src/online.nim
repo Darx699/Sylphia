@@ -33,6 +33,18 @@ proc isApproved(fp:string):bool =
   if rankOnlineCatalog: fp in rankApprovedFiles
   else: fp in bundledRanked
 
+proc autoRanked():bool =
+  when defined(rankedPreview):
+    let signed = (rankSession != "" and rankUrl == officialLobby) or
+      ("--verify" in args and rankUrl == localLobby)
+    result = signed and pref.online and not connected and matchesIdx.len > 0 and
+      selected in 0..<songs.len and isApproved(current.fingerprint) and
+      pref.rules == defaultRules() and pref.practiceMs == 0 and abs(pref.offset) <= 250
+
+proc rankBusy():bool =
+  # Background list/room refreshes are disposable. User actions take priority.
+  rankOp notin ["","poll","rooms"]
+
 proc rankFilter() =
   rankLocalFiles.clear()
   for i,song in songs: rankLocalFiles[song.fingerprint] = i
@@ -91,7 +103,7 @@ proc loadRankKey() =
     rankKey = key
 
 proc rankSend(op:string,code="",next="") =
-  if rankOp notin ["","poll"]: return
+  if rankBusy(): return
   if op in ["submit","poll","return"] and rankCode == "": return
   loadRankKey()
   let name = (if pref.name.len > 0: pref.name else: "Player").replace("[","(").replace("{","(").runeSubStr(0,16)
@@ -220,7 +232,7 @@ proc returnToRoom() =
   rankSend(if rankPoll == Inf: "poll" else: "return")
 
 proc rankAction(cmd:string,i:int) =
-  if page != rankPage or rankOp notin ["","poll"]: return
+  if page != rankPage or rankBusy(): return
   rankMessage = ""
   case cmd
   of "rankCustom":
@@ -278,6 +290,9 @@ proc rankAction(cmd:string,i:int) =
     if rankSession != "": rankSend("discordLogout")
   of "rankAccount":
     if rankCode == "":
+      if rankOp == "rooms":
+        cancelLobby()
+        rankOp = ""
       rankNameEntry = if rankUsername.len > 0: rankUsername.runeSubStr(0,16) else: ""
       rankData = newJObject()
   of "rankChoose":
@@ -299,7 +314,7 @@ proc rankAction(cmd:string,i:int) =
     if rankTab == 1: rankFilter()
     roomOffset = 0
   of "rankCreate":
-    if rankLocal(rankFp) >= 0 and mapIndex(rankFp) >= 0: rankSend("create")
+    if rankCode == "" and mapIndex(rankFp) >= 0: rankSend("create")
   of "rankJoin":
     let rooms = rankData{"rooms"}
     if rooms != nil and i in 0..<rooms.len:
@@ -317,6 +332,7 @@ proc rankAction(cmd:string,i:int) =
         rankSend("select",next=fp)
     else:
       rankFp = fp
+      rankData["board"] = newJArray()
       rankSend("rooms")
   of "rankDownload":
     let index = mapIndex(rankFp)
@@ -527,6 +543,7 @@ proc tickOnline():bool =
       if rankLocal(rankFp) < 0:
         songs.add move installed
         filter()
+        rankFilter()
       report("Approved map verified and installed")
       rankPoll = time
       return

@@ -19,16 +19,21 @@ proc catalogScreen() =
   # Index installed IDs once per library change. Repeated frames only check
   # the six visible entries, even for large linked libraries.
   var installed {.global.}: Table[string,int]
-  var lastSize {.global.}:int
-  if lastSize != songs.len or screenFrame < 2:
+  var lastSize, lastRevision {.global.}:int
+  if lastSize != songs.len or lastRevision != libraryRevision or screenFrame < 2:
     installed.clear()
     for i, song in songs:
       installed[song.id] = i
       let filename = song.path.extractFilename
       if filename.startsWith("online-") and filename.endsWith(".sspm") and filename.len>12:
         installed[filename[7..^6]] = i
+    # Prefer the verified revision over an identically named local edit.
+    # Also recognize renamed files or copies imported from a different client.
+    for i, song in songs:
+      let id = bundledRanked.getOrDefault(song.fingerprint)
+      if id != "" and id != "-": installed[id] = i
     lastSize = songs.len
-  if scanning: lastSize = -1
+    lastRevision = libraryRevision
   if hits.len == 0:
     if catalogBusy(): rawCenter(60,394,1150,copyText("Reading catalogue…","Lecture du catalogue…","Cargando catálogo…"),22,mint)
     else: center(60,394,1150,"No matching charts",22,white)
@@ -573,11 +578,25 @@ proc verify(n: Gd) =
       action("rankTab:1")
     of 5:
       snapshot(n,"online-maps")
+      let original = rankFp
+      action("rankMap:1")
+      doAssert rankFp != original
+      action("rankMap:-1")
+      doAssert rankFp == original and rankOp == "rooms"
       action("back")
     of 6:
-      # Loopback smoke uses the standalone server, never a production session.
-      openRank(true)
-      startRankedSolo()
+      snapshot(n,"library-pp")
+      # Use the same library shortcut as a player. Practice and speed mods
+      # must not silently become ranked runs.
+      pref.practiceMs = 100
+      doAssert not autoRanked()
+      pref.practiceMs = 0
+      pref.rules.speed = 1.15
+      doAssert not autoRanked()
+      pref.rules = defaultRules()
+      doAssert autoRanked()
+      key(enterKey,0,false,false)
+      doAssert rankSoloMode and loading == rankLoad
     else:
       if page == results:
         echo "QA SOLO verified=",rankVerified," score=",game.score," pp=",rankData{"pp"}.getInt
@@ -599,7 +618,23 @@ proc verify(n: Gd) =
       action("rankRefresh")
       inc qaStep
     elif qaStep == 1 and rankData.hasKey("rooms"):
-      if host: action("rankCreate")
+      if host:
+        if not headless:
+          # Click the visible control while a background list refresh is
+          # pending. This also covers creating before installing a map.
+          if not targets.anyIt(it.action == "rankCreate"): return
+          doAssert rankLocal(rankFp) == -1
+          action("rankMap:1")
+          action("rankMap:-1")
+          doAssert rankOp == "rooms"
+          let click = create("InputEventMouseButton")
+          click.call("set_position",vec(viewW/2+430*menuScale,viewH/2+192*menuScale))
+          click.call("set_button_index",1)
+          click.call("set_pressed",true)
+          input(n,click)
+          doAssert rankOp == "create"
+          echo "QA CREATE clicked before download during refresh"
+        else: action("rankCreate")
       elif rankData["rooms"].len > 0: action("rankJoin:0")
       else:
         if time > qaTime+0.5:

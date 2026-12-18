@@ -1,4 +1,4 @@
-SYLPHIA   /   PRIVATE LOBBY SERVER   /   0.7.4   /   WINDOWS x64
+SYLPHIA   /   PRIVATE LOBBY SERVER   /   0.7.5   /   WINDOWS x64
 
 Extract this archive into a writable folder. Open PowerShell there.
 The server starts only after you approve at least one map. No music,

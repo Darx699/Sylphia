@@ -57,6 +57,25 @@ proc frame*(x, y, w, h: float, c: Ink, t = 1.0) =
   canvas.call("draw_rect", rect(x, y, w, h), c, false, t, true)
 proc picture*(tex: Gd, x, y, w, h: float, c = rgb(0xffffff)) =
   canvas.call("draw_texture_rect", tex, rect(x, y, w, h), false, c)
+
+# Map the full texture onto a rounded outline. Keep the underlying album
+# texture intact for the large, fading background and the gameplay layer.
+const jacketUV = block:
+  const radius = 1.0/6.0
+  var uv: array[36,Vec]
+  for corner in 0..3:
+    let cx = if corner in [0,3]: 1-radius else: radius
+    let cy = if corner < 2: 1-radius else: radius
+    for j in 0..8:
+      let angle = (corner.float+j.float/8)*PI/2
+      uv[corner*9+j] = vec(cx+radius*cos(angle),cy+radius*sin(angle))
+  uv
+
+proc roundedCover*(tex:Gd, x,y,size:float) =
+  var outline: array[jacketUV.len,Vec]
+  for i,p in jacketUV:
+    outline[i] = vec(x+p.x.float*size,y+p.y.float*size)
+  canvas.call("draw_colored_polygon",packedPoints(outline),rgb(0xffffff),packedPoints(jacketUV),tex)
 proc disc*(x, y, r: float, c: Ink) =
   canvas.call("draw_circle", vec(x, y), r, c, true, -1.0, true)
 proc ring*(x, y, r: float, c: Ink, t = 1.5) =

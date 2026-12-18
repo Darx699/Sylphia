@@ -1,4 +1,4 @@
-# Ranked preview 0.7.4
+# Ranked preview 0.7.5
 
 The public 0.6.4 build keeps ranked rooms and polling disabled. Direct duels are separate. See [the player guide](../launch/RANKED.txt) and [the server guide](../launch/SERVER.txt) for setup.
 
@@ -26,7 +26,7 @@ Use the profile menu to edit the online name and picture. The client crops and r
 
 POST to `/v2` with one JSON line and a newline. Only submit and setAvatar accept an additional payload. Send `v` as `sylphia-16-v2`, a display `name`, a private random 64-hex-character `key`, the chosen `fp` and room `code` when applicable. Operations include browse, rooms, download, create, join, select, ready, unready, start, solo, poll, submit, return and leave. Download replies use a SYLMAP2 line followed by a chart and audio package. A separate share.txt grants download permission for explicitly approved local maps. Legacy maps use Discover directly and verify the resulting revision locally.
 
-Play ranked starts a private one-player attempt with a 2.5-second lead-in and a fresh ticket. The server verifies solo and multiplayer submissions identically. Empty public rooms persist for two minutes and the next player becomes host. Private rooms close when everyone leaves.
+Signed-in players using standard rules on a verified map start a ranked attempt through Library Play, Enter or Space. Local opts out. Practice, modified rules and queues remain local. Play ranked can start a standard attempt separately. Each solo attempt uses a private room, a 2.5-second lead-in and a fresh ticket. The server verifies solo and multiplayer submissions identically. Hosts can create a room before installing its map. Ready requires an exact local match. Empty public rooms persist for two minutes and the next player becomes host. Private rooms close when everyone leaves.
 
 Map selections and rematches advance the room revision. Actions such as ready, start and submit must match both fingerprint and revision. Only the host can select and start. All players must be ready. Up to eight players receive a five-second countdown and separate one-use tickets. Clients poll during play. A player who has been absent for 90 seconds loses their seat. Completed results stay visible until the room resets.
 

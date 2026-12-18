@@ -1,6 +1,6 @@
 ## Sylphia • Redot native client. UI and controls are split into includes so
 ## only this main-thread module owns scene state and the live audio session.
-import std/[algorithm, math, os, random, sets, strutils, tables, times]
+import std/[algorithm, math, os, random, sequtils, sets, strutils, tables, times]
 from std/unicode import Rune, toUTF8, runeSubStr, runeLen
 import redot, canvas, sound, charts, libraryworker, profile, rhythm, replays, peer, album
 import trail, sources, bulk, presence, colorpair
@@ -48,6 +48,7 @@ var
   useHostRules: bool
   sharedRules: Rules
   songs, builtins, queue: seq[Song]
+  libraryRevision: int
   matchesIdx: seq[int]
   selected, scroll, sortBy, filterDiff, tab, screenFrame: int
   onlyFav, scanning, showHelp, confirmDelete: bool
@@ -235,6 +236,7 @@ proc scan() =
   scanning = true
 proc orderRadio()
 proc updateLibrary(lib: sink Library) =
+  inc libraryRevision
   hostChoice = ""
   let fp = if songs.len > 0: current.fingerprint else: ""
   songs = builtins

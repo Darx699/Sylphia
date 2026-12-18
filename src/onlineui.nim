@@ -131,14 +131,12 @@ proc roomPlayers(live:bool) =
 
 proc rankScreen() =
   let inside = rankCode.len > 0
-  let busy = rankOp notin ["","poll"]
+  let busy = rankBusy()
   let live = rankData{"live"}.getBool
   let hasList = rankData.hasKey("maps")
   let owner = rankData{"owner"}.getBool
   icon("logo",80,59,44,white)
   label(115,68,"Online",28,white,heavy)
-  if not inside:
-    pickerButton(229,38,124,42,"Direct duel","duel",false,not busy)
   if hasList or inside:
     let profile = rankData{"profile"}
     let place = profile{"place"}.getInt
@@ -235,7 +233,7 @@ proc rankScreen() =
     rankBoard(761,352,423)
     if not inside:
       pickerButton(761,530,181,45,if rankPrivate: "Private room" else: "Open room","rankPrivate",false,not busy)
-      pickerButton(953,530,234,45,"Create room","rankCreate",true,not busy and owned)
+      pickerButton(953,530,234,45,if rankOp == "create": "Creating…" else: "Create room","rankCreate",true,not busy and item >= 0)
     elif not live:
       pickerButton(761,530,201,45,if rankData{"ready"}.getBool: "Unready" else: "Ready","rankReady",true,not busy and owned)
       if owner: pickerButton(973,530,212,45,"Start","rankStart",false,not busy and rankPrepared and rankAllReady())
@@ -243,6 +241,7 @@ proc rankScreen() =
       pickerButton(761,530,424,45,"Return to room","rankReturn",true,not busy and rankData{"leftMs"}.getInt <= 0)
   let status = if rankOp == "download": "Downloading and verifying   ·   " & (lobbyReceived().float/1048576).fmt(1) & " MiB"
                elif rankMessage != "": rankMessage elif busy: "Connecting…"
+               elif inside and not owned: "Install the room map before you ready up."
                elif inside: "Standard rules   ·   R to leave a run   ·   Only completed passes are submitted"
                elif hasList: $rankCatalogue.len & " ranked maps   ·   Select a map to create a room"
                else: "Sylphia Online   ·   Standard rules for ranked scores"

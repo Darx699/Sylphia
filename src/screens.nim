@@ -129,7 +129,7 @@ proc libraryScreen() =
     let on = selected == id
     let over = hot(left+15, y, w-30, 79, "choose:" & $id)
     pickerSelection(left+15,y,w-30,79,on,over)
-    picture(s.trackCover, left+28, y+12, 55, 55)
+    roundedCover(s.trackCover, left+28, y+12, 55)
     rawLabel(left+101, y+35, s.mainTitle.short(24), 19, white, heavy, 244)
     rawLabel(left+101, y+58, s.artist.short(27), 15, dim, regular, 238)
     let ranked = libraryRanked(s)
@@ -170,13 +170,14 @@ proc libraryScreen() =
     iconKey(746-spread, y, if liked: "liked" else: "heart", "favorite", if liked: "Unlike   F" else: "Like   F",
         true, liked, 54)
     if ranked:
-      pickerButton(734,y-29,118,58,"Play","play")
-      let over = hot(864,y-29,180,58,"rankSolo")
+      let automatic = autoRanked()
+      pickerButton(734,y-29,118,58,if automatic: "Local" else: "Play",if automatic: "localPlay" else: "play")
+      let over = hot(864,y-29,180,58,if automatic: "play" else: "rankSolo")
       glass(864,y-29,180,58,if over: white else: mint,29,0)
       icon("rating",891,y,19,navy)
-      center(909,y+6,119,"Play ranked",18,navy)
+      center(909,y+6,119,if automatic: "Play  ·  PP" else: "Play ranked",18,navy)
       if over:
-        hoverHint = tr(if rankSession == "": "Sign in to rank" else: "Standard rules")
+        hoverHint = tr(if automatic: "Earn PP   ·   Enter" elif rankSession == "": "Sign in to rank" else: "Standard rules")
     else:
       let over = hot(790, y-29, 201, 58, "play")
       glass(790, y-29, 201, 58, if over: mint else: white, 29, 0)
@@ -207,7 +208,7 @@ proc radioPopup() =
   glass(618,y,396,230,navy.fade(0.90),30,0)
   pickerPanel(618,y,396,230)
   glass(638,y+18,68,68,white.fade(0.13),14,9)
-  picture(radioSong.trackCover,642,y+22,60,60)
+  roundedCover(radioSong.trackCover,642,y+22,60)
   rawLabel(718,y+45,radioTitle.short(29),19,white,heavy,263)
   rawLabel(718,y+70,radioArtist.short(32),15,dim,regular,263)
   let pos = musicPosition()

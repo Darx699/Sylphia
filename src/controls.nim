@@ -467,8 +467,15 @@ proc action(cmd: string) =
         report("Queued " & current.mainTitle)
     of "clearqueue": queue.setLen(0)
     of "playqueue": startSolo(true)
+    of "localPlay": startSolo()
     of "play":
       if connected: changePage(duelPage)
+      elif autoRanked():
+        if scanning:
+          report("Finishing your library scan. Try Play again in a moment.")
+          return
+        openRank(true)
+        startRankedSolo()
       else: startSolo()
     of "ip": edit = ipField
     of "host", "join":
