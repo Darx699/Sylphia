@@ -21,7 +21,7 @@ type
     durationUs*: int64
     warnings*: int
     raw: string     # inline SSPMR chart, if present
-    chartHash, audioHash: string
+    chartHash, audioHash, noteHash, rankedAlias: string
     coverOffset, coverSize: int
     coverHash: string
     musicOffset, musicSize: int
@@ -40,6 +40,33 @@ type
     issues*: seq[string]
 
 func chartDigest*(song: Song): string = song.chartHash
+func rankedFingerprint*(song: Song): string =
+  ## Scores, favorites, replays and local file integrity use fingerprint.
+  ## Only the approved catalogue and ranked protocol use this identity.
+  if song.rankedAlias != "": song.rankedAlias else: song.fingerprint
+
+const legacyNotes = block:
+  var index: seq[tuple[digest, fp: string]]
+  for row in staticRead("legacy_notes.txt").splitLines:
+    if row.len == 0: continue
+    doAssert row.len == 129 and row[64] == ' '
+    if index.len > 0: doAssert index[^1].digest < row[0..<64]
+    index.add (row[0..<64], row[65..^1])
+  index
+
+func matchLegacy(song: var Song) =
+  # A single immutable index can be shared by the library and audio workers.
+  let i = legacyNotes.binarySearch(song.noteHash,
+    proc(row: tuple[digest, fp: string], key: string): int = cmp(row.digest,key))
+  if i >= 0: song.rankedAlias = legacyNotes[i].fp
+
+func noteDigest*(notes: openArray[Note]): string =
+  # Same sorted x, y, microsecond records as the server's verification archive.
+  static: doAssert cpuEndian == littleEndian and sizeof(Note) == 24
+  if notes.len == 0: return ""
+  let bytes = cast[ptr UncheckedArray[char]](unsafeAddr notes[0])
+  sha256Hex(bytes.toOpenArray(0, notes.len*sizeof(Note)-1))
+
 func inlineText*(song: Song): string = song.raw
 func musicSpan*(song: Song): tuple[offset, size: int] =
   (song.musicOffset, song.musicSize)
@@ -233,9 +260,14 @@ proc decode(source: Song, indexing: bool): Chart =
     require result.audioExt != "", "Missing audio"
     # Two local copies can match across installations, independent of path.
     result.song.fingerprint = sha256Hex(hash & result.song.audioHash)
+    result.song.noteHash = noteDigest(result.notes)
+    result.song.matchLegacy()
   else:
     require source.noteCount == result.notes.len and source.durationUs == result.song.durationUs,
       "Inconsistent library entry, refresh your library"
+    # Never trust a cached match to stand in for the actual decoded notes.
+    if source.rankedAlias != "":
+      require noteDigest(result.notes) == source.noteHash, "Ranked chart changed, refresh your library"
     result.song = source
     if source.audioPath != "": result.audioExt = filenameExt(source.audioPath)
 

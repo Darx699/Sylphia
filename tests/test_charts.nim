@@ -1,4 +1,4 @@
-import std/[os, strutils, tempfiles, unittest]
+import std/[json, os, strutils, tempfiles, unittest]
 import ../src/[charts, importer]
 
 const
@@ -40,6 +40,36 @@ proc sspmTwo(cover = ""): string =
   result.add names & custom & mp3 & cover & schema & events
 
 suite "Sylphia chart formats":
+  test "gameplay identity ignores packaging but catches edited notes":
+    let a = parseRaw("first,2|1|111,1|0|99")
+    let b = parseRaw("renamed,1|0|99,2|1|111")
+    let moved = parseRaw("first,2|1|111,1|1|99")
+    let shifted = parseRaw("first,2|1|110,1|0|99")
+    check noteDigest(a.notes) == noteDigest(b.notes)
+    check noteDigest(a.notes) != noteDigest(moved.notes)
+    check noteDigest(a.notes) != noteDigest(shifted.notes)
+
+  test "pre-upgrade entries are rescanned and forged cached matches fail at load":
+    scratch:
+      let cache = folder / "cache.json"
+      writeFile(folder / "map.sspm", sspmOne())
+      let original = scanLibrary([folder],cache).songs[0]
+      var index = parseFile(cache)
+      for key, row in index: row.delete("noteHash")
+      writeFile(cache,$index)
+      let upgraded = scanLibrary([folder],cache)
+      check upgraded.cacheHits == 0
+      check upgraded.songs[0].fingerprint == original.fingerprint
+      check scanLibrary([folder],cache).cacheHits == 1
+      index = parseFile(cache)
+      const alias = staticRead("../src/legacy_notes.txt")[0..<129]
+      for key, row in index: row["noteHash"] = %alias[0..<64]
+      writeFile(cache,$index)
+      let forged = scanLibrary([folder],cache).songs[0]
+      check forged.rankedFingerprint == alias[65..^1]
+      check forged.fingerprint == original.fingerprint
+      expect ValueError: discard loadChart(forged)
+
   test "Discover revision survives an ID collision and cached rescans":
     scratch:
       let original = folder / "edit.sspm"

@@ -8,7 +8,7 @@ type
     library: Library
     importing: bool
     importBytes: int64
-    known, seenPaths, claimed, embeddedRevisions: HashSet[string]
+    known, seenPaths, claimed, embeddedRevisions, rankedRevisions: HashSet[string]
     cache, updated: JsonNode
     cachedBytes, retainedBytes, visited, attempted: int
 
@@ -61,6 +61,10 @@ proc cached(source: Song, entry: JsonNode): Song =
   result.creator = metadata(entry{"creator"}.getStr())
   result.chartHash = entry{"chart"}.getStr()
   result.audioHash = entry{"audio"}.getStr()
+  # Old entries have no gameplay hash. Re-read them once on the scan worker.
+  result.noteHash = entry{"noteHash"}.getStr()
+  require result.noteHash.len == 64 and result.noteHash.allCharsInSet(HexDigits), "Missing note hash"
+  result.matchLegacy()
   if entry.hasKey("musicSize"):
     result.musicOffset = entry{"musicOffset"}.getInt()
     result.musicSize = entry{"musicSize"}.getInt()
@@ -118,7 +122,8 @@ proc indexSong(scan: var Scan, source: Song): Song =
   result = decode(candidate, true).song
   if key != "" and result.audioPath == candidate.audioPath and scan.cachedBytes < MaxJson:
     let entry = %*{"id": result.id, "title": result.title, "creator": result.creator,
-      "chart": result.chartHash, "audio": result.audioHash, "duration": result.durationUs,
+      "chart": result.chartHash, "audio": result.audioHash, "noteHash": result.noteHash,
+      "duration": result.durationUs,
       "notes": result.noteCount, "warnings": result.warnings, "difficulty": result.difficulty}
     if result.hasCover:
       entry["cover"] = %result.coverHash
@@ -143,13 +148,17 @@ proc register(scan: var Scan, song: sink Song) =
   # from linked libraries. Package imports still require unique IDs.
   let standalone = not scan.importing and song.audioPath == "" and song.chartKind == ".sspm"
   if standalone and song.fingerprint in scan.embeddedRevisions: return
+  let approved = not scan.importing and legacyDigests.binarySearch(song.rankedFingerprint) >= 0
   if song.id in scan.known:
-    require standalone and (song.path.extractFilename.startsWith("online-") or
-      legacyDigests.binarySearch(song.fingerprint) >= 0), "Duplicate chart ID"
+    let download = standalone and song.path.extractFilename.startsWith("online-")
+    if approved and song.rankedFingerprint in scan.rankedRevisions and not download and
+        song.fingerprint != song.rankedFingerprint: return
+    require download or approved, "Duplicate chart ID"
   scan.retainedBytes += song.raw.len + song.path.len + song.audioPath.len +
     song.title.len + song.creator.len + song.id.len
   require scan.retainedBytes <= 128 * MiB, "Library metadata limit exceeded"
   scan.known.incl song.id
+  if approved: scan.rankedRevisions.incl song.rankedFingerprint
   if standalone: scan.embeddedRevisions.incl song.fingerprint
   scan.claimed.incl keyPath(song.path)
   scan.library.warnings += song.warnings
@@ -297,7 +306,7 @@ proc scanLibrary*(roots: openArray[string], cachePath = "",
             if file.extractFilename().toLowerAscii() == "meta.json": scan.vulnusFolder(file)
           of ".sspm", ".txt", ".phxm":
             let song = scan.indexSong(Song(path: file))
-            if ext == ".phxm" and song.id in scan.known: continue
+            if ext == ".phxm" and song.id in scan.known and song.rankedAlias == "": continue
             scan.register(song)
           else: discard
         except CatchableError as err: scan.problem(file, err.msg)

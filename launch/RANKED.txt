@@ -1,4 +1,4 @@
-SYLPHIA   /   RANKED PREVIEW   /   0.7.6   /   WINDOWS x64
+SYLPHIA   /   RANKED PREVIEW   /   0.7.7   /   WINDOWS x64
 
 Extract this preview into its own folder and launch Sylphia.exe.
 It shares your Sylphia library, profiles and local scores. It contains no
@@ -26,7 +26,12 @@ Press Play again after a ranked run for another verified attempt.
 Open Online for rooms and standings. Search Ranked maps by title, filter
 by installation, likes or PP, and sort by title, PP or length. The PP
 listed is for a perfect play at 1.00x without mods.
-Installed maps appear first. Install from Discover fetches a map from
+Installed maps appear first. The first launch checks your existing library
+and linked folders in the background. Converted legacy maps count as
+installed when every note position and timestamp matches one approved
+chart. Refresh Library to scan again after adding or replacing files.
+Local favorites, bests and replays stay with your original files.
+Install from Discover fetches a missing map from
 Rhythia and checks it against the ranked revision before installing.
 For other maps, import an exact copy of the chart and audio first.
 Use the room type switch to choose Open room or Private room, then Create

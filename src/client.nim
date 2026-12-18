@@ -200,7 +200,7 @@ proc filter() =
   let text = query.toLowerAscii.strip
   for i, s in songs:
     if onlyFav and s.fingerprint notin pref.favorites: continue
-    if onlyRanked and not isApproved(s.fingerprint): continue
+    if onlyRanked and not isApproved(s.rankedFingerprint): continue
     if filterDiff >= 0 and s.difficulty != filterDiff: continue
     if text.len > 0 and text notin (s.title & " " & s.creator & " " & s.id).toLowerAscii: continue
     matchesIdx.add i
@@ -392,10 +392,10 @@ proc takePrepared() =
         describeTrack(radioSong,chart.recordingName)
         if radioPaused: hold(true)
     of rankLoad:
-      if page == rankPage and rankSoloMode and rankCode == "" and chart.song.fingerprint == rankFp:
+      if page == rankPage and rankSoloMode and rankCode == "" and chart.song.matchesRank(rankFp):
         rankPrepared = true
         rankSend("solo")
-      elif page == rankPage and rankCode != "" and chart.song.fingerprint == rankFp:
+      elif page == rankPage and rankCode != "" and chart.song.matchesRank(rankFp):
         rankPrepared = true
         rankSend("ready")
       else: report("Chart changed. Refresh your library.")

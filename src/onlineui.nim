@@ -218,8 +218,8 @@ proc rankScreen() =
     label(761,271,"Solo or up to eight players",21,white,heavy)
     label(761,312,"Choose a map, invite friends and ready up.",17,dim)
     label(761,345,"Everyone plays with the host’s mods.",17,dim)
-    label(761,443,"Map downloads are optional. Both the chart",17,dim)
-    label(761,475,"and audio must match the approved files.",17,dim)
+    label(761,443,"Sylphia checks your library automatically.",17,dim)
+    label(761,475,"Matching charts are ready to play.",17,dim)
   else:
     if live:
       let left = rankData{"leftMs"}.getInt

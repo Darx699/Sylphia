@@ -66,16 +66,25 @@ proc autoRanked():bool =
     let signed = (rankSession != "" and rankUrl == officialLobby) or
       ("--verify" in args and rankUrl == localLobby)
     result = signed and pref.online and not connected and matchesIdx.len > 0 and
-      selected in 0..<songs.len and isApproved(current.fingerprint) and
+      selected in 0..<songs.len and isApproved(current.rankedFingerprint) and
       pref.rules.rankedRules and pref.practiceMs == 0 and abs(pref.offset) <= 250
 
 proc rankBusy():bool =
   # Background list/room refreshes are disposable. User actions take priority.
   rankOp notin ["","poll","rooms"]
 
+func matchesRank(song:Song,fp:string):bool =
+  song.fingerprint == fp or song.rankedFingerprint == fp
+
 proc rankFilter() =
   rankLocalFiles.clear()
-  for i,song in songs: rankLocalFiles[song.fingerprint] = i
+  var liked = pref.favorites.toHashSet
+  for i,song in songs:
+    # Prefer an exact download, but keep likes from all converted copies.
+    rankLocalFiles[song.fingerprint] = i
+    let approved = song.rankedFingerprint
+    if approved notin rankLocalFiles: rankLocalFiles[approved] = i
+    if song.fingerprint in liked: liked.incl approved
   rankVisible.setLen(0)
   let terms = rankSearch.toLowerAscii.splitWhitespace()
   for installed in [true,false]:
@@ -85,7 +94,7 @@ proc rankFilter() =
       if (fp in rankLocalFiles) != installed: continue
       if rankAvailability == 1 and not installed: continue
       if rankAvailability == 2 and (installed or not (row{"download"}.getBool or fromDiscover(fp))): continue
-      if rankAvailability == 3 and fp notin pref.favorites: continue
+      if rankAvailability == 3 and fp notin liked: continue
       let pp = row{"basePP"}.getInt(-1)
       let tier = if pp < 0: 0 elif pp < 30: 1 elif pp < 75: 2 elif pp < 150: 3 elif pp < 250: 4 else: 5
       if rankDifficulty != 0 and tier != rankDifficulty: continue
@@ -126,9 +135,9 @@ proc serverAddress():string =
 
 proc rankLocal(fp:string):int =
   let index = rankLocalFiles.getOrDefault(fp,-1)
-  if index in 0..<songs.len and songs[index].fingerprint == fp: return index
+  if index in 0..<songs.len and songs[index].matchesRank(fp): return index
   for i,s in songs:
-    if fp == s.fingerprint: return i
+    if s.matchesRank(fp): return i
   return -1
 
 proc mapIndex(fp:string):int =
@@ -237,12 +246,12 @@ proc openRank(manage=false) =
   rankCatalogue = newJArray()
   roomOffset = 0
   rankTab = 0
-  rankFp = if selected in 0..<songs.len: current.fingerprint else: ""
+  rankFp = if selected in 0..<songs.len: current.rankedFingerprint else: ""
   changePage(rankPage)
   if rankSession != "" and not manage: rankSend("browse")
 
 proc startRankedSolo() =
-  if not pref.online or selected notin 0..<songs.len or not isApproved(current.fingerprint): return
+  if not pref.online or selected notin 0..<songs.len or not isApproved(current.rankedFingerprint): return
   if abs(pref.offset) > 250:
     report("Ranked requires an audio offset between -250 and +250 ms.")
     return
@@ -250,7 +259,7 @@ proc startRankedSolo() =
   rankRules = selectedRankRules()
   rankPrepared = false
   rankAfterLogin = false
-  rankFp = current.fingerprint
+  rankFp = current.rankedFingerprint
   rankData = newJObject()
   rankCode = ""
   rankMessage = ""
@@ -431,8 +440,9 @@ proc rankAction(cmd:string,i:int) =
       rankData["board"] = newJArray()
       rankSend("rooms")
   of "rankDownload":
+    if scanning or rankLocal(rankFp) >= 0: return
     let index = mapIndex(rankFp)
-    if index >= 0 and rankCatalogue[index]{"download"}.getBool and rankLocal(rankFp) < 0:
+    if index >= 0 and rankCatalogue[index]{"download"}.getBool:
       rankSend("download")
     elif index >= 0 and fromDiscover(rankFp) and not scanning and not catalogBusy():
       installRanked(userDir,bundledRanked[rankFp],rankFp,rankCatalogue[index]{"title"}.getStr)
@@ -481,7 +491,7 @@ proc readCatalogue(response:JsonNode) =
     return
   if rankAfterLogin:
     rankAfterLogin = false
-    if selected in 0..<songs.len and current.fingerprint in hashes:
+    if selected in 0..<songs.len and current.rankedFingerprint in hashes:
       startRankedSolo()
       return
   let existing = response{"membership","code"}.getStr
@@ -492,8 +502,8 @@ proc readCatalogue(response:JsonNode) =
   if rankFp notin hashes:
     rankFp = rankCatalogue[0]{"fp"}.getStr
     for s in songs:
-      if s.fingerprint in hashes:
-        rankFp = s.fingerprint
+      if s.rankedFingerprint in hashes or s.fingerprint in hashes:
+        rankFp = if s.rankedFingerprint in hashes: s.rankedFingerprint else: s.fingerprint
         break
     rankSend("rooms")
 
@@ -546,7 +556,7 @@ proc acceptRoom(response:JsonNode,op:string):bool =
   let left = response{"leftMs"}.getBiggestInt
   requireRank left in -2_000_000'i64..5000
   let ms = left.int - int((tickSeconds()-rankSent)*500)
-  if ms < 450 or not rankPrepared or chart.song.fingerprint != rankFp or response{"ticket"}.getStr.len != 64:
+  if ms < 450 or not rankPrepared or not chart.song.matchesRank(rankFp) or response{"ticket"}.getStr.len != 64:
     rankPrepared = false
     rankMessage = "Round in progress. Return to the room for the next one."
   elif ms <= 3200:

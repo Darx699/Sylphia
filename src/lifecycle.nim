@@ -30,7 +30,7 @@ proc catalogScreen() =
     # Prefer the verified revision over an identically named local edit.
     # Also recognize renamed files or copies imported from a different client.
     for i, song in songs:
-      let id = bundledRanked.getOrDefault(song.fingerprint)
+      let id = bundledRanked.getOrDefault(song.rankedFingerprint)
       if id != "" and id != "-": installed[id] = i
     lastSize = songs.len
     lastRevision = libraryRevision
@@ -549,6 +549,44 @@ proc verify(n: Gd) =
   if time > (if "--rank-host" in args or "--rank-guest" in args: 50 else: 32):
     echo "QA TIMEOUT ", qaStep
     quitSoon = true
+    return
+  if "--rank-import" in args:
+    # One converted map in the isolated QA library, with its approved
+    # revision in the loopback lobby's legacy archive.
+    if scanning or frameNo < 12 or loading != idleLoad or rankOp != "": return
+    case qaStep
+    of 0:
+      action("rankedOnly")
+      doAssert matchesIdx.len == 1 and current.fingerprint != current.rankedFingerprint
+      pref.favorites.add current.fingerprint
+      action("rank")
+      action("rankRefresh")
+    of 1:
+      doAssert mapIndex(rankFp) >= 0 and rankLocal(rankFp) == selected
+      action("rankTab:1")
+      action("rankAvailability")
+      doAssert rankVisible == @[mapIndex(rankFp)]
+      action("rankDownload")
+      doAssert rankOp == ""
+      action("rankAvailability")
+      doAssert mapIndex(rankFp) notin rankVisible
+      action("rankAvailability")
+      doAssert rankVisible == @[mapIndex(rankFp)]
+      action("back")
+      doAssert autoRanked()
+      key(enterKey,0,false,false)
+      doAssert rankSoloMode and loading == rankLoad
+    else:
+      if page == playing:
+        doAssert isRanked and chart.song.fingerprint == current.fingerprint
+        doAssert chart.song.rankedFingerprint == rankFp
+        echo "QA IMPORT ranked without download"
+        quitSoon = true
+      elif rankMessage != "":
+        echo "QA RANK ERROR ",rankMessage
+        quitSoon = true
+      return
+    inc qaStep
     return
   if "--rank-solo" in args:
     if scanning or frameNo < 12 or loading != idleLoad or rankOp != "" or time-qaTime < 0.6: return

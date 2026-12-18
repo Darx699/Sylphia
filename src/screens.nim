@@ -95,7 +95,7 @@ proc libraryHeight(): float =
 
 proc libraryRanked(s:Song):bool =
   when defined(rankedPreview):
-    result = isApproved(s.fingerprint)
+    result = isApproved(s.rankedFingerprint)
 
 proc libraryScreen() =
   if songs.len == 0:
